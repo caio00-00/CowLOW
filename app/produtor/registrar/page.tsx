@@ -1,4 +1,5 @@
 "use client";
+import { traduzirErro } from "@/lib/erros";
 import { useState } from "react";
 import { Check, Clock3, History, Keyboard, Mic, Plus, Sparkles, Square, Trash2, X } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
@@ -287,7 +288,7 @@ export default function Registrar() {
                   aria-label="Apagar registro"
                   onClick={async () => {
                     if (!confirm("Apagar este registro?")) return;
-                    try { await apagarLancamento(l.sync_id); } catch { alert("Para apagar um registro já enviado é preciso internet."); }
+                    try { await apagarLancamento(l.sync_id); } catch (e) { alert(`Não consegui apagar. ${navigator.onLine ? traduzirErro(e) : "Para apagar um registro já enviado é preciso internet."}`); }
                   }}
                 >
                   <Trash2 className="h-5 w-5" />

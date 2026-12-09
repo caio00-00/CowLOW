@@ -31,12 +31,15 @@ export function sincronizar(): Promise<SyncResultado> {
   sincronizando = (async () => {
     const db = local();
     let enviados = 0;
+    let ultimoErroDado: { message: string } | null = null;
     try {
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         return { enviados: 0, pendentes: await db.fila.count() };
       }
       const { data: sessao } = await sb().auth.getSession();
       if (!sessao.session) return { enviados: 0, pendentes: await db.fila.count() };
+      // celular parado muito tempo: renova o login antes de enviar
+      if ((sessao.session.expires_at ?? 0) * 1000 - Date.now() < 60_000) await sb().auth.refreshSession();
 
       // 1) enviar fila em lotes de 50
       const fila = await db.fila.orderBy("data").toArray();
@@ -45,20 +48,34 @@ export function sincronizar(): Promise<SyncResultado> {
         const { error } = await sb()
           .from("lancamentos")
           .upsert(pedaco.map(paraServidor), { onConflict: "sync_id", ignoreDuplicates: true });
+        let aceitos = pedaco;
         if (error) {
-          await Promise.all(pedaco.map((p) => db.fila.update(p.sync_id, { tentativas: p.tentativas + 1, erro: error.message })));
-          throw error;
+          // erro de dado (código 22xxx/23xxx): um registro ruim não pode travar a fila inteira.
+          // Envia um por um e deixa só os ruins na fila, marcados com o erro.
+          if (!/^2[23]/.test(error.code ?? "")) {
+            await Promise.all(pedaco.map((p) => db.fila.update(p.sync_id, { tentativas: p.tentativas + 1, erro: error.message })));
+            throw error;
+          }
+          aceitos = [];
+          for (const item of pedaco) {
+            const { error: e1 } = await sb().from("lancamentos").upsert([paraServidor(item)], { onConflict: "sync_id", ignoreDuplicates: true });
+            if (e1) await db.fila.update(item.sync_id, { tentativas: item.tentativas + 1, erro: e1.message });
+            else aceitos.push(item);
+          }
+          if (aceitos.length < pedaco.length) ultimoErroDado = error;
         }
         await db.transaction("rw", db.fila, db.lancamentos, async () => {
-          await db.lancamentos.bulkPut(pedaco.map(({ criado_em: _c, tentativas: _t, erro: _e, ...l }) => l));
-          await db.fila.bulkDelete(pedaco.map((p) => p.sync_id));
+          await db.lancamentos.bulkPut(aceitos.map(({ criado_em: _c, tentativas: _t, erro: _e, ...l }) => l));
+          await db.fila.bulkDelete(aceitos.map((p) => p.sync_id));
         });
-        enviados += pedaco.length;
+        enviados += aceitos.length;
       }
 
       // 2) baixar dados do servidor
       await baixarDados(sessao.session.user.id);
-      return { enviados, pendentes: await db.fila.count() };
+      const pendentes = await db.fila.count();
+      if (ultimoErroDado) return { enviados, pendentes, erro: `Algum registro tem um valor que o banco não aceitou: ${ultimoErroDado.message}. Apague e registre de novo.` };
+      return { enviados, pendentes };
     } catch (e) {
       return { enviados, pendentes: await db.fila.count(), erro: e instanceof Error ? e.message : String(e) };
     } finally {
@@ -81,7 +98,10 @@ export async function baixarDados(usuarioId: string) {
         sb().from("pastos").select("*").in("propriedade_id", ids).order("nome"),
         sb().from("lancamentos").select("*").in("propriedade_id", ids).gte("data", desde.toISOString().slice(0, 10)),
       ])
-    : [{ data: [] }, { data: [] }, { data: [] }];
+    : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
+  // se qualquer consulta falhar, não apaga a cópia local (senão o painel ficaria vazio)
+  const falha = lotes.error ?? pastos.error ?? lancs.error;
+  if (falha) throw falha;
   await db.transaction("rw", [db.propriedades, db.lotes, db.pastos, db.lancamentos], async () => {
     await db.propriedades.clear();
     await db.propriedades.bulkPut((props ?? []) as Propriedade[]);
@@ -91,7 +111,12 @@ export async function baixarDados(usuarioId: string) {
     await db.pastos.bulkPut((pastos.data ?? []) as Pasto[]);
     await db.lancamentos.clear();
     await db.lancamentos.bulkPut(
-      ((lancs.data ?? []) as Lancamento[]).map((l) => ({ ...l, valor: l.valor === null ? null : Number(l.valor), litros: l.litros === null ? null : Number(l.litros) })),
+      ((lancs.data ?? []) as Lancamento[]).map((l) => ({
+        ...l,
+        valor: l.valor === null ? null : Number(l.valor),
+        litros: l.litros === null ? null : Number(l.litros),
+        quantidade: l.quantidade == null ? null : Number(l.quantidade),
+      })),
     );
   });
 }

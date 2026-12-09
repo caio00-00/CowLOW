@@ -1,4 +1,5 @@
 "use client";
+import { traduzirErro } from "@/lib/erros";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import type { Session } from "@supabase/supabase-js";
@@ -53,8 +54,12 @@ export function ProvedorSessao({ children }: { children: React.ReactNode }) {
     }
     const salvo = localStorage.getItem(CHAVE_PERFIL);
     if (salvo) {
-      const p = JSON.parse(salvo) as Usuario;
-      if (p.id === s.user.id) setPerfil(p);
+      try {
+        const p = JSON.parse(salvo) as Usuario;
+        if (p.id === s.user.id) setPerfil(p);
+      } catch {
+        localStorage.removeItem(CHAVE_PERFIL);
+      }
     }
     if (navigator.onLine) {
       const { data } = await sb().from("usuarios").select("*").eq("id", s.user.id).maybeSingle();
@@ -68,7 +73,7 @@ export function ProvedorSessao({ children }: { children: React.ReactNode }) {
   const sincronizarAgora = useCallback(async () => {
     setSinc(true);
     const r = await sincronizar();
-    setErro(r.erro ?? null);
+    setErro(r.erro ? traduzirErro(r.erro) : null);
     setSinc(false);
   }, []);
 
@@ -83,7 +88,9 @@ export function ProvedorSessao({ children }: { children: React.ReactNode }) {
       setSessao(data.session);
       // Com o perfil guardado no celular, abre na hora; a atualização pela rede vem depois.
       const salvo = localStorage.getItem(CHAVE_PERFIL);
-      if (data.session && salvo && (JSON.parse(salvo) as Usuario).id === data.session.user.id) {
+      let idSalvo: string | null = null;
+      try { idSalvo = salvo ? (JSON.parse(salvo) as Usuario).id : null; } catch { /* perfil corrompido: recarrega */ }
+      if (data.session && idSalvo === data.session.user.id) {
         void carregarPerfil(data.session);
       } else {
         await carregarPerfil(data.session);
@@ -104,7 +111,7 @@ export function ProvedorSessao({ children }: { children: React.ReactNode }) {
     window.addEventListener("online", ficouOnline);
     window.addEventListener("offline", ficouOffline);
     const timer = setInterval(() => {
-      if (navigator.onLine) void sincronizar().then((r) => setErro(r.erro ?? null));
+      if (navigator.onLine) void sincronizar().then((r) => setErro(r.erro ? traduzirErro(r.erro) : null));
     }, 30000);
     return () => {
       sub.subscription.unsubscribe();

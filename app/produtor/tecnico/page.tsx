@@ -1,4 +1,5 @@
 "use client";
+import { traduzirErro } from "@/lib/erros";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CalendarClock, ClipboardList, FileText, MessageCircle, NotebookPen, Paperclip, Send, UserRoundCheck, X } from "lucide-react";
@@ -26,11 +27,12 @@ function Conteudo() {
 
   const carregar = useCallback(async () => {
     if (!propriedade || !navigator.onLine) return;
-    const { data } = await sb()
+    const { data, error } = await sb()
       .from("visitas")
       .select("*, tecnico:usuarios!visitas_tecnico_id_fkey(nome, telefone)")
       .eq("propriedade_id", propriedade.id)
       .order("criado_em", { ascending: false });
+    if (error) setMsg({ tipo: "erro", t: `Não consegui carregar seus pedidos. ${traduzirErro(error)}` });
     const vs = (data ?? []) as typeof visitas;
     setVisitas(vs);
     setCarregou(true);
@@ -52,7 +54,7 @@ function Conteudo() {
       melhor_dia: form.melhor_dia,
     });
     setEnviando(false);
-    if (error) return setMsg({ tipo: "erro", t: error.message });
+    if (error) return setMsg({ tipo: "erro", t: traduzirErro(error) });
     setMsg({ tipo: "ok", t: "Pedido enviado! A equipe vai escolher um técnico e marcar a data. Acompanhe aqui." });
     setAbrir(false);
     void carregar();
@@ -61,7 +63,7 @@ function Conteudo() {
   async function cancelar(v: Visita) {
     if (!confirm("Cancelar este pedido de visita?")) return;
     const { error } = await sb().from("visitas").update({ status: "cancelada" }).eq("id", v.id);
-    if (error) setMsg({ tipo: "erro", t: error.message });
+    if (error) setMsg({ tipo: "erro", t: traduzirErro(error) });
     void carregar();
   }
 

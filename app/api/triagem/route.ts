@@ -3,6 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { chamarIAJSON, ErroHttp, respostaErro, usuarioDaRequisicao } from "@/lib/servidor";
 import { SCHEMA_TRIAGEM, SISTEMA_TRIAGEM } from "@/lib/prompts/triagem";
 import { PERGUNTAS_TRIAGEM } from "@/lib/perguntas";
+import { traduzirErro } from "@/lib/erros";
 import { demoDeReserva, modoDemo, triagemDemo } from "@/lib/demo";
 import { AVISO_LABORATORIO, type ResultadoTriagem } from "@/lib/tipos";
 
@@ -44,16 +45,17 @@ export async function POST(req: Request) {
       .insert({ pasto_id, foto_urls: fotos, respostas })
       .select()
       .single();
-    if (e1) throw new ErroHttp(400, e1.message);
+    if (e1) throw new ErroHttp(400, traduzirErro(e1));
 
     const chamar = async () => {
       // baixa as fotos do bucket privado (como o usuário) e manda para a IA
       const imagens: Anthropic.Beta.BetaContentBlockParam[] = [];
       for (const caminho of fotos) {
         const { data, error } = await db.storage.from("fotos").download(caminho);
-        if (error || !data) throw new ErroHttp(400, "Não consegui ler uma das fotos. Tente enviar de novo.");
+        if (error || !data) throw new ErroHttp(400, `Não consegui ler uma das fotos. ${error ? traduzirErro(error) : "Tente enviar de novo."}`);
         const b64 = Buffer.from(await data.arrayBuffer()).toString("base64");
-        imagens.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } });
+        const tipo = (["image/jpeg", "image/png", "image/webp"].includes(data.type) ? data.type : "image/jpeg") as "image/jpeg" | "image/png" | "image/webp";
+        imagens.push({ type: "image", source: { type: "base64", media_type: tipo, data: b64 } });
       }
 
       const textoRespostas = PERGUNTAS_TRIAGEM.filter((q) => respostas[q.id])
@@ -104,7 +106,7 @@ export async function POST(req: Request) {
     };
 
     const { data: final, error: e2 } = await db.from("triagens").update({ resultado }).eq("id", triagem.id).select().single();
-    if (e2) throw new ErroHttp(400, e2.message);
+    if (e2) throw new ErroHttp(400, traduzirErro(e2));
     return Response.json({ triagem: final });
   } catch (e) {
     return respostaErro(e);

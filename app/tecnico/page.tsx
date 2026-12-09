@@ -1,4 +1,5 @@
 "use client";
+import { traduzirErro } from "@/lib/erros";
 import { useCallback, useEffect, useState } from "react";
 import { CalendarClock, Check, ChevronDown, ClipboardList, FileUp, MapPin, MessageCircle, Navigation, X } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
@@ -31,7 +32,7 @@ function Pedidos() {
     if (perfil?.papel === "tecnico") q = q.eq("tecnico_id", sessao!.user.id);
     q = filtro === "abertas" ? q.in("status", ["solicitada", "agendada"]) : q.eq("status", filtro);
     const { data, error } = await q;
-    if (error) setMsg({ tipo: "erro", t: error.message });
+    if (error) setMsg({ tipo: "erro", t: traduzirErro(error) });
     setVisitas((data ?? []) as VisitaCompleta[]);
     setCarregou(true);
   }, [filtro, perfil, sessao]);
@@ -39,7 +40,7 @@ function Pedidos() {
 
   async function atualizar(id: string, dados: Partial<Visita>) {
     const { error } = await sb().from("visitas").update(dados).eq("id", id);
-    setMsg(error ? { tipo: "erro", t: error.message } : { tipo: "ok", t: "Pedido atualizado." });
+    setMsg(error ? { tipo: "erro", t: traduzirErro(error) } : { tipo: "ok", t: "Pedido atualizado." });
     void carregar();
   }
 
@@ -110,7 +111,7 @@ function FormVisita({ v, prodTel, prodNome, propNome, lat, lon, produtorId, atua
       const ext = laudo.name.split(".").pop() || "pdf";
       const caminho = `${produtorId}/${v.id}-${Date.now()}.${ext}`;
       const { error } = await sb().storage.from("laudos").upload(caminho, laudo, { contentType: laudo.type || undefined });
-      if (error) { alert("Falha ao enviar laudo: " + error.message); setOcupado(false); return; }
+      if (error) { alert("Não consegui enviar o laudo. " + traduzirErro(error)); setOcupado(false); return; }
       laudo_url = caminho;
     }
     await atualizar(v.id, { status: "realizada", observacoes: obs || null, laudo_url });

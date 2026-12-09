@@ -1,4 +1,5 @@
 "use client";
+import { traduzirErro } from "@/lib/erros";
 import { postarApi } from "@/lib/api";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -46,8 +47,8 @@ export default function PastoDetalhe() {
     setErro(null);
     setPasso("analisando");
     try {
-      const caminhos = await Promise.all(arquivos.map((a, i) => enviarFoto(sessao!.user.id, id, a, i))).catch(() => {
-        throw new Error("Não consegui enviar as fotos. Confira a internet e tente de novo.");
+      const caminhos = await Promise.all(arquivos.map((a, i) => enviarFoto(sessao!.user.id, id, a, i))).catch((e) => {
+        throw new Error(`Não consegui enviar as fotos. ${traduzirErro(e)}`);
       });
       const j = await postarApi<{ triagem: Triagem }>("/api/triagem", { pasto_id: id, fotos: caminhos, respostas });
       setAtual(j.triagem as Triagem);
@@ -164,6 +165,13 @@ export default function PastoDetalhe() {
               </label>
             )}
           </div>
+          {arquivos.length < 4 && (
+            <label className="block cursor-pointer text-center font-bold text-pasto-700 underline underline-offset-4">
+              Ou escolher fotos da galeria
+              <input type="file" accept="image/*" multiple className="hidden"
+                onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) setArquivos([...arquivos, ...fs].slice(0, 4)); e.target.value = ""; }} />
+            </label>
+          )}
           <button className="botao w-full" disabled={arquivos.length < 2} onClick={() => setPasso("perguntas")}>
             {arquivos.length < 2 ? `Faltam ${2 - arquivos.length} foto${2 - arquivos.length > 1 ? "s" : ""}` : <>Continuar <ArrowRight className="h-5 w-5" /></>}
           </button>

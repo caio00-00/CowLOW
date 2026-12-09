@@ -3,7 +3,14 @@ import { sb } from "./supabase";
 
 /** Reduz a foto (máx. 1280 px, JPEG) para enviar rápido mesmo com sinal fraco. */
 export async function comprimir(arquivo: File, max = 1280, qualidade = 0.8): Promise<Blob> {
-  const bmp = await createImageBitmap(arquivo);
+  let bmp: ImageBitmap;
+  try {
+    bmp = await createImageBitmap(arquivo);
+  } catch {
+    // formato que o navegador não abre (ex.: HEIC do iPhone no Chrome): manda o original se for JPG/PNG pequeno
+    if (/^image\/(jpeg|png|webp)$/.test(arquivo.type) && arquivo.size < 8_000_000) return arquivo;
+    throw new Error("Não consegui abrir esta foto. Tire a foto pelo próprio app ou envie em JPG.");
+  }
   const escala = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const w = Math.round(bmp.width * escala);
   const h = Math.round(bmp.height * escala);
@@ -17,7 +24,7 @@ export async function comprimir(arquivo: File, max = 1280, qualidade = 0.8): Pro
 export async function enviarFoto(usuarioId: string, pastoId: string, arquivo: File, i: number): Promise<string> {
   const blob = await comprimir(arquivo);
   const caminho = `${usuarioId}/${pastoId}/${Date.now()}-${i}.jpg`;
-  const { error } = await sb().storage.from("fotos").upload(caminho, blob, { contentType: "image/jpeg", upsert: false });
+  const { error } = await sb().storage.from("fotos").upload(caminho, blob, { contentType: blob.type || "image/jpeg", upsert: false });
   if (error) throw error;
   return caminho;
 }

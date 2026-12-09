@@ -1,4 +1,5 @@
 "use client";
+import { traduzirErro } from "@/lib/erros";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -50,7 +51,7 @@ export default function PropriedadePage() {
     setOcupado(true);
     setMsg(null);
     const { error } = await acao();
-    if (error) setMsg({ tipo: "erro", t: error.message });
+    if (error) setMsg({ tipo: "erro", t: traduzirErro(error) });
     else {
       await baixarDados(uid);
       setMsg({ tipo: "ok", t: ok });
@@ -68,7 +69,7 @@ export default function PropriedadePage() {
     if (novo) {
       setOcupado(true);
       const { data, error } = await sb().from("propriedades").insert({ ...dados, produtor_id: uid }).select().single();
-      if (error) { setOcupado(false); return setMsg({ tipo: "erro", t: error.message }); }
+      if (error) { setOcupado(false); return setMsg({ tipo: "erro", t: traduzirErro(error) }); }
       // já cria o primeiro lote e pasto se preenchidos
       if (lote.qtd) await sb().from("lotes").insert({ propriedade_id: data.id, nome: lote.nome, categoria: lote.nome, qtd_animais: Number(lote.qtd) });
       if (pasto.nome) await sb().from("pastos").insert({ propriedade_id: data.id, nome: pasto.nome, area_ha: n(pasto.area_ha), tipo_capim: pasto.tipo_capim || null });
@@ -91,10 +92,17 @@ export default function PropriedadePage() {
   async function apagarConta() {
     if (!confirm("Apagar sua conta e TODOS os seus dados (propriedades, registros, fotos, conversas)? Isso não pode ser desfeito.")) return;
     setOcupado(true);
-    const r = await fetch("/api/conta", { method: "DELETE", headers: await cabecalhoAuth() });
+    let r: Response;
+    try {
+      r = await fetch("/api/conta", { method: "DELETE", headers: await cabecalhoAuth(true) });
+    } catch (e) {
+      setOcupado(false);
+      return setMsg({ tipo: "erro", t: traduzirErro(e) });
+    }
     if (!r.ok) {
       setOcupado(false);
-      return setMsg({ tipo: "erro", t: "Não foi possível apagar agora. Tente de novo com internet." });
+      const j = await r.json().catch(() => ({}) as { erro?: string });
+      return setMsg({ tipo: "erro", t: `Não foi possível apagar agora. ${j.erro ?? "Tente de novo com internet."}` });
     }
     await limparLocal();
     localStorage.clear();

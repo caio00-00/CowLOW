@@ -1,4 +1,5 @@
 "use client";
+import { traduzirErro } from "@/lib/erros";
 import Link from "next/link";
 import { useState } from "react";
 import { Camera, ChevronRight, Plus, Sprout } from "lucide-react";
@@ -25,7 +26,7 @@ export default function Pastos() {
       area_ha: novo.area_ha ? Number(novo.area_ha.replace(",", ".")) : null,
     });
     setSalvando(false);
-    if (error) return setErro(error.message);
+    if (error) return setErro(traduzirErro(error));
     await baixarDados(sessao!.user.id);
     setNovo({ nome: "", tipo_capim: "", area_ha: "" });
     setAbrir(false);

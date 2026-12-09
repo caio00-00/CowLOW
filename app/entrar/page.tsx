@@ -1,4 +1,5 @@
 "use client";
+import { traduzirErro } from "@/lib/erros";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, LoaderCircle, Lock, Mail, Phone, ShieldCheck, UserRound } from "lucide-react";
@@ -51,10 +52,10 @@ export default function Entrar() {
         if (!data.session) setMsg("Conta criada! Confirme pelo link enviado ao seu e-mail e depois entre.");
       } else {
         const { error } = await sb().auth.signInWithPassword({ email: email.trim(), password: senha });
-        if (error) throw new Error(error.message.includes("not confirmed") ? "Confirme seu e-mail pelo link que enviamos antes de entrar." : "E-mail ou senha não conferem.");
+        if (error) throw new Error(traduzirErro(error));
       }
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Algo deu errado.");
+      setErro(traduzirErro(e));
     } finally {
       setEnviando(false);
     }

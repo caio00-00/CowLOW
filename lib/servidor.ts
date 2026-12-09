@@ -2,6 +2,7 @@ import "server-only";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Usuario } from "./tipos";
+import { traduzirErro } from "./erros";
 import { chamarGeminiJSON, ErroGemini, MODELO_GEMINI, usaGemini } from "./gemini";
 
 const URL_SB = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -34,7 +35,7 @@ export async function usuarioDaRequisicao(req: Request): Promise<{ db: SupabaseC
 /** Cliente com a service role — só no servidor, só para apagar conta. */
 export function dbAdmin(): SupabaseClient {
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!chave) throw new ErroHttp(500, "SUPABASE_SERVICE_ROLE_KEY não configurada.");
+  if (!chave) throw new ErroHttp(500, "Apagar a conta precisa da chave SUPABASE_SERVICE_ROLE_KEY cadastrada na Vercel (Supabase → Project Settings → API Keys → secret/service_role).");
   return createClient(URL_SB, chave, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
@@ -88,7 +89,7 @@ export function respostaErro(e: unknown) {
     return Response.json({ erro: `${erro}${e.status ? ` [${e.status}]` : ""}` }, { status: 502 });
   }
   console.error(e);
-  return Response.json({ erro: "Erro inesperado no servidor." }, { status: 500 });
+  return Response.json({ erro: traduzirErro(e, "Erro inesperado no servidor. Tente de novo.") }, { status: 500 });
 }
 
 /**

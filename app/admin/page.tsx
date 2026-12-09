@@ -1,4 +1,5 @@
 "use client";
+import { traduzirErro } from "@/lib/erros";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -67,14 +68,15 @@ function Pedidos() {
   const [carregou, setCarregou] = useState(false);
   const [tecnicos, setTecnicos] = useState<Usuario[]>([]);
   const [so, setSo] = useState<"novos" | "todos">("novos");
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
 
   const carregar = useCallback(async () => {
     let q = sb().from("visitas")
       .select("*, propriedades(nome, municipio, usuarios(nome, telefone)), pastos(nome), tecnico:usuarios!visitas_tecnico_id_fkey(nome, telefone)")
       .order("criado_em", { ascending: false });
     if (so === "novos") q = q.eq("status", "solicitada");
-    const [{ data }, { data: ts }] = await Promise.all([q, sb().from("usuarios").select("*").eq("papel", "tecnico").order("nome")]);
+    const [{ data, error }, { data: ts }] = await Promise.all([q, sb().from("usuarios").select("*").eq("papel", "tecnico").order("nome")]);
+    if (error) setMsg({ ok: false, t: `Não consegui carregar os pedidos. ${traduzirErro(error)}` });
     setVisitas((data ?? []) as VisitaAdmin[]);
     setTecnicos((ts ?? []) as Usuario[]);
     setCarregou(true);
@@ -84,18 +86,18 @@ function Pedidos() {
   return (
     <section className="space-y-4">
       <Segmento rotulo="Filtrar pedidos" valor={so} aoMudar={setSo} opcoes={[{ v: "novos", r: "Pedidos novos" }, { v: "todos", r: "Todos" }]} />
-      {msg && <Aviso tipo="ok">{msg}</Aviso>}
+      {msg && <Aviso tipo={msg.ok ? "ok" : "erro"}>{msg.t}</Aviso>}
       {tecnicos.length === 0 && carregou && <Aviso tipo="alerta">Nenhum técnico cadastrado. Na aba Usuários, mude o papel de alguém para “técnico”.</Aviso>}
       {!carregou && <div className="space-y-3"><div className="esqueleto h-40" /><div className="esqueleto h-40" /></div>}
       {carregou && visitas.length === 0 && <Vazio icone={ClipboardList} titulo="Nenhum pedido" texto={so === "novos" ? "Não há pedidos esperando técnico." : undefined} />}
       {visitas.map((v, i) => (
-        <ItemPedido key={v.id} i={i} v={v} tecnicos={tecnicos} aoSalvar={(t) => { setMsg(t); void carregar(); }} />
+        <ItemPedido key={v.id} i={i} v={v} tecnicos={tecnicos} aoSalvar={(m) => { setMsg(m); void carregar(); }} />
       ))}
     </section>
   );
 }
 
-function ItemPedido({ v, i, tecnicos, aoSalvar }: { v: VisitaAdmin; i: number; tecnicos: Usuario[]; aoSalvar: (m: string) => void }) {
+function ItemPedido({ v, i, tecnicos, aoSalvar }: { v: VisitaAdmin; i: number; tecnicos: Usuario[]; aoSalvar: (m: { ok: boolean; t: string }) => void }) {
   const [tec, setTec] = useState(v.tecnico_id ?? "");
   const [data, setData] = useState(v.data_agendada ? v.data_agendada.slice(0, 16) : "");
   const [ver, setVer] = useState(false);
@@ -103,7 +105,7 @@ function ItemPedido({ v, i, tecnicos, aoSalvar }: { v: VisitaAdmin; i: number; t
 
   async function atribuir() {
     const { error } = await sb().from("visitas").update({ tecnico_id: tec, data_agendada: new Date(data).toISOString(), status: "agendada" }).eq("id", v.id);
-    aoSalvar(error ? error.message : "Técnico atribuído e visita agendada.");
+    aoSalvar(error ? { ok: false, t: traduzirErro(error) } : { ok: true, t: "Técnico atribuído e visita agendada." });
   }
 
   return (
@@ -197,19 +199,19 @@ function Conversas() {
 
 function Usuarios() {
   const [us, setUs] = useState<Usuario[] | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const carregar = useCallback(() => {
     sb().from("usuarios").select("*").order("criado_em", { ascending: false }).then(({ data }) => setUs((data ?? []) as Usuario[]));
   }, []);
   useEffect(() => { carregar(); }, [carregar]);
   async function mudar(id: string, papel: Papel) {
     const { error } = await sb().from("usuarios").update({ papel }).eq("id", id);
-    setMsg(error ? error.message : "Papel atualizado.");
+    setMsg(error ? { ok: false, t: traduzirErro(error) } : { ok: true, t: "Papel atualizado." });
     carregar();
   }
   return (
     <section className="space-y-3">
-      {msg && <Aviso tipo="ok">{msg}</Aviso>}
+      {msg && <Aviso tipo={msg.ok ? "ok" : "erro"}>{msg.t}</Aviso>}
       {us === null && <div className="esqueleto h-20" />}
       {us?.map((u, i) => (
         <div key={u.id} className="cartao entrada flex items-center gap-3 p-4" style={cascata(i)}>
