@@ -16,13 +16,16 @@ export class ErroHttp extends Error {
 /** Cliente Supabase agindo COMO o usuário (as regras de RLS valem). */
 export async function usuarioDaRequisicao(req: Request): Promise<{ db: SupabaseClient; user: User; perfil: Usuario }> {
   const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!token) throw new ErroHttp(401, "Entre na sua conta.");
+  if (!token) throw new ErroHttp(401, "O app não enviou o login.");
   const db = createClient(URL_SB, ANON, {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await db.auth.getUser(token);
-  if (error || !data.user) throw new ErroHttp(401, "Sessão expirada. Entre de novo.");
+  if (error || !data.user) {
+    console.error("Token recusado pelo Supabase:", error?.status, error?.message);
+    throw new ErroHttp(401, "Sua sessão expirou.");
+  }
   const { data: perfil } = await db.from("usuarios").select("*").eq("id", data.user.id).single();
   if (!perfil) throw new ErroHttp(403, "Perfil não encontrado.");
   return { db, user: data.user, perfil: perfil as Usuario };

@@ -2,7 +2,7 @@
  * - Páginas: rede primeiro, cache se estiver offline.
  * - Arquivos estáticos (_next/static, ícones): cache primeiro.
  * - /api e Supabase: nunca em cache (os dados offline ficam no IndexedDB). */
-const VERSAO = "cowlow-v2";
+const VERSAO = "cowlow-v3";
 const PAGINAS = [
   "/",
   "/entrar",
@@ -62,7 +62,7 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     fetch(req)
       .then((resp) => {
-        if (resp.ok) {
+        if (resp.ok && resp.type === "basic") {
           const copia = resp.clone();
           caches.open(VERSAO).then((c) => c.put(req, copia));
         }
@@ -72,16 +72,19 @@ self.addEventListener("fetch", (e) => {
         const cache = await caches.match(req, { ignoreSearch: true });
         if (cache) return cache;
         if (req.mode === "navigate") {
-          // rota dinâmica nunca visitada: tenta a página-mãe, senão a página offline
-          const partes = url.pathname.split("/").filter(Boolean);
-          while (partes.length) {
-            partes.pop();
-            const mae = await caches.match("/" + partes.join("/"));
-            if (mae) return mae;
-          }
-          return (await caches.match("/offline.html")) || Response.error();
+          // a rede falhou numa navegação: tenta mais uma vez antes de cair no modo offline
+          try {
+            return await fetch(req.url, { credentials: "same-origin" });
+          } catch {}
+          const offline = await caches.match("/offline.html");
+          if (offline) return offline;
+          return new Response("<h1>Sem conexão</h1><p>Abra o CowLOW de novo quando tiver internet.</p>", {
+            status: 503,
+            headers: { "content-type": "text/html; charset=utf-8" },
+          });
         }
-        return Response.error();
+        // dados RSC sem rede: deixa o Next fazer a navegação completa
+        return new Response("", { status: 503, statusText: "offline" });
       }),
   );
 });

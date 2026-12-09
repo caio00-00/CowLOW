@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { MessageCirclePlus, Mic, SendHorizontal, Sparkles, Square, UserRoundCheck } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
 import { Aviso, Cabecalho, Carregando, Simbolo, cascata } from "@/components/ui";
-import { cabecalhoAuth, sb } from "@/lib/supabase";
+import { sb } from "@/lib/supabase";
 import { useVoz } from "@/lib/voz";
 import { ATALHOS_ASSISTENTE } from "@/lib/perguntas";
 import type { MensagemChat } from "@/lib/tipos";
@@ -51,7 +51,6 @@ function Chat() {
       const j = await postarApi<{ conversa_id: string; resposta: string; sugerir_tecnico: boolean }>(
         "/api/assistente",
         { conversa_id: conversaId, mensagem: p, triagem_id: triagemId },
-        await cabecalhoAuth(),
       );
       setConversaId(j.conversa_id);
       localStorage.setItem(CHAVE, j.conversa_id);

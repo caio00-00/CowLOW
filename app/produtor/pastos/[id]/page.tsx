@@ -10,7 +10,7 @@ import { useSessao } from "@/components/Sessao";
 import { Aviso, Cabecalho, Simbolo, Vazio, cascata, dataBR } from "@/components/ui";
 import { ResultadoTriagem } from "@/components/ResultadoTriagem";
 import { PERGUNTAS_TRIAGEM } from "@/lib/perguntas";
-import { cabecalhoAuth, sb } from "@/lib/supabase";
+import { sb } from "@/lib/supabase";
 import { enviarFoto, urlsAssinadas } from "@/lib/fotos";
 import type { Triagem } from "@/lib/tipos";
 
@@ -49,7 +49,7 @@ export default function PastoDetalhe() {
       const caminhos = await Promise.all(arquivos.map((a, i) => enviarFoto(sessao!.user.id, id, a, i))).catch(() => {
         throw new Error("Não consegui enviar as fotos. Confira a internet e tente de novo.");
       });
-      const j = await postarApi<{ triagem: Triagem }>("/api/triagem", { pasto_id: id, fotos: caminhos, respostas }, await cabecalhoAuth());
+      const j = await postarApi<{ triagem: Triagem }>("/api/triagem", { pasto_id: id, fotos: caminhos, respostas });
       setAtual(j.triagem as Triagem);
       setPasso("resultado");
       void carregar();

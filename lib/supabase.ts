@@ -19,9 +19,18 @@ export function sb(): SupabaseClient {
   return cliente;
 }
 
-/** Cabeçalho para chamar as rotas /api com o token do usuário. */
-export async function cabecalhoAuth(): Promise<Record<string, string>> {
+/**
+ * Cabeçalho para chamar as rotas /api com o token do usuário.
+ * Renova o token antes se ele estiver vencido ou perto de vencer (celular parado muito tempo).
+ */
+export async function cabecalhoAuth(forcarRenovacao = false): Promise<Record<string, string>> {
   const { data } = await sb().auth.getSession();
-  const token = data.session?.access_token;
+  let sessao = data.session;
+  const venceEm = (sessao?.expires_at ?? 0) * 1000 - Date.now();
+  if (sessao && (forcarRenovacao || venceEm < 60_000)) {
+    const { data: nova } = await sb().auth.refreshSession();
+    if (nova.session) sessao = nova.session;
+  }
+  const token = sessao?.access_token;
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
