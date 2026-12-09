@@ -48,7 +48,16 @@ export function respostaErro(e: unknown) {
   if (e instanceof Anthropic.RateLimitError) return Response.json({ erro: "Muitas consultas agora. Tente em 1 minuto." }, { status: 429 });
   if (e instanceof Anthropic.APIError) {
     console.error("Erro da API Claude", e.status, e.message);
-    return Response.json({ erro: "O serviço de análise está indisponível. Tente de novo em instantes." }, { status: 502 });
+    const texto = String(e.message ?? "").toLowerCase();
+    let erro = "O serviço de análise está indisponível. Tente de novo em instantes.";
+    if (e.status === 401) erro = "Chave da Claude API inválida no servidor (ANTHROPIC_API_KEY). Confira a variável na Vercel e publique de novo.";
+    else if (e.status === 403) erro = "A chave da Claude API não tem permissão para este modelo. Confira a conta em console.anthropic.com.";
+    else if (e.status === 404) erro = `Modelo "${MODELO}" não encontrado para esta chave. Ajuste CLAUDE_MODEL na Vercel.`;
+    else if (e.status === 400 && /credit|billing|balance/.test(texto)) erro = "A conta da Claude API está sem créditos. Adicione créditos em console.anthropic.com (Billing).";
+    else if (e.status === 400) erro = "A análise recusou o pedido (erro 400). Veja os logs da Vercel para o detalhe.";
+    else if (e.status === 529 || e.status === 503) erro = "O serviço de análise está sobrecarregado agora. Tente de novo em 1 minuto.";
+    else if (e.status === undefined) erro = "O servidor não conseguiu falar com a Claude API (conexão ou tempo esgotado). Tente de novo.";
+    return Response.json({ erro: `${erro}${e.status ? ` [${e.status}]` : ""}` }, { status: 502 });
   }
   console.error(e);
   return Response.json({ erro: "Erro inesperado no servidor." }, { status: 500 });
