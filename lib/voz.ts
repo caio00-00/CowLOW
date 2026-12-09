@@ -70,76 +70,130 @@ function mensagemDeErro(codigo: string): string {
   return ERROS[codigo] ?? `Erro no microfone (${codigo}). Tente de novo ou digite abaixo.`;
 }
 
-/** Reconhecimento de voz em pt-BR. Sempre há digitação como alternativa. */
+/** Silêncio, depois da última palavra, que encerra a gravação (o produtor pensa entre uma parte e outra). */
+const SILENCIO_MS = 2800;
+/** Tempo máximo esperando a primeira palavra. */
+const ESPERA_INICIAL_MS = 8000;
+/** Limite de segurança para uma gravação. */
+const MAXIMO_MS = 60000;
+
+const ehAndroid = () => typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+
+/**
+ * Reconhecimento de voz em pt-BR. Sempre há digitação como alternativa.
+ * O navegador encerra a escuta na primeira pausa; aqui a escuta é religada até o produtor
+ * ficar {@link SILENCIO_MS} em silêncio ou tocar em parar. O texto de cada trecho é somado.
+ */
 export function useVoz(aoTerminar: (texto: string) => void) {
   const [suportado, setSuportado] = useState(false);
   const [ouvindo, setOuvindo] = useState(false);
   const [parcial, setParcial] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const rec = useRef<Reconhecedor | null>(null);
-  const finalRef = useRef("");
+  const acumulado = useRef(""); // trechos já encerrados
+  const trecho = useRef(""); // trecho em andamento
+  const encerrar = useRef(true);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inicio = useRef(0);
+  const teveErro = useRef(false);
   const cb = useRef(aoTerminar);
   cb.current = aoTerminar;
 
   useEffect(() => { setSuportado(criarReconhecedor() !== null); }, []);
+  useEffect(() => () => { encerrar.current = true; rec.current?.abort(); }, []);
 
-  const ouvirRef = useRef<(tentativa: number) => void>(() => {});
-  const iniciar = useCallback((tentativa: number) => {
+  const textoTotal = () => `${acumulado.current} ${trecho.current}`.replace(/\s+/g, " ").trim();
+
+  const finalizar = useCallback(() => {
+    encerrar.current = true;
+    if (timer.current) clearTimeout(timer.current);
+    rec.current?.stop();
+  }, []);
+
+  const armarSilencio = useCallback((ms: number) => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(finalizar, ms);
+  }, [finalizar]);
+
+  const ligarTrecho = useRef<() => void>(() => {});
+  ligarTrecho.current = () => {
+    const r = criarReconhecedor();
+    if (!r) return;
+    let falhasDeRede = 0;
+    r.lang = "pt-BR";
+    r.interimResults = true;
+    // no Android o modo contínuo repete palavras; lá religamos a cada pausa
+    r.continuous = !ehAndroid();
+    r.maxAlternatives = 1;
+    trecho.current = "";
+    r.onresult = (e) => {
+      let txt = "";
+      for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript;
+      trecho.current = txt;
+      setParcial(textoTotal());
+      armarSilencio(SILENCIO_MS);
+    };
+    r.onerror = (e) => {
+      if (e.error === "aborted" || e.error === "no-speech") return; // pausa: o onend religa ou encerra
+      if (e.error === "network" && falhasDeRede === 0 && navigator.onLine) {
+        falhasDeRede++; // às vezes é passageiro: o onend religa
+        return;
+      }
+      encerrar.current = true;
+      teveErro.current = true;
+      setErro(mensagemDeErro(e.error));
+    };
+    r.onend = () => {
+      acumulado.current = textoTotal();
+      trecho.current = "";
+      const passouDoLimite = Date.now() - inicio.current > MAXIMO_MS;
+      if (!encerrar.current && !passouDoLimite) {
+        try {
+          r.start(); // continua ouvindo depois da pausa
+          return;
+        } catch {
+          /* cai para o encerramento */
+        }
+      }
+      if (timer.current) clearTimeout(timer.current);
+      encerrar.current = true;
+      setOuvindo(false);
+      const final = acumulado.current;
+      if (final) cb.current(final);
+      else if (!teveErro.current) setErro(mensagemDeErro("no-speech"));
+    };
+    rec.current = r;
+    r.start();
+  };
+
+  const ouvir = useCallback(() => {
     setErro(null);
-    let repetir = false;
     if (typeof window !== "undefined" && !window.isSecureContext) {
       setErro("A voz só funciona em site seguro (https). Abra o endereço do app que começa com https://.");
       return;
     }
-    const r = criarReconhecedor();
-    if (!r) {
+    if (!criarReconhecedor()) {
       setErro(navegador() === "firefox"
         ? "O Firefox não reconhece voz. Abra o CowLOW no Google Chrome ou digite abaixo."
         : "Este navegador não reconhece voz. Use o Google Chrome ou digite abaixo.");
       return;
     }
-    r.lang = "pt-BR";
-    r.interimResults = true;
-    r.continuous = false;
-    r.maxAlternatives = 1;
-    finalRef.current = "";
-    r.onresult = (e) => {
-      let txt = "";
-      for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript;
-      setParcial(txt);
-      finalRef.current = txt;
-    };
-    r.onerror = (e) => {
-      if (e.error === "aborted") return; // o próprio usuário parou
-      // o erro "network" às vezes é passageiro: tenta mais uma vez sozinho antes de avisar
-      if (e.error === "network" && tentativa === 0 && navigator.onLine) {
-        repetir = true;
-        return;
-      }
-      setErro(mensagemDeErro(e.error));
-    };
-    r.onend = () => {
-      if (repetir) {
-        setTimeout(() => ouvirRef.current(tentativa + 1), 250);
-        return;
-      }
-      setOuvindo(false);
-      if (finalRef.current.trim()) cb.current(finalRef.current.trim());
-    };
-    rec.current = r;
+    acumulado.current = "";
+    trecho.current = "";
+    teveErro.current = false;
+    encerrar.current = false;
+    inicio.current = Date.now();
     setParcial("");
     setOuvindo(true);
+    armarSilencio(ESPERA_INICIAL_MS);
     try {
-      r.start();
+      ligarTrecho.current();
     } catch {
+      encerrar.current = true;
       setOuvindo(false);
       setErro("Não consegui ligar o microfone. Tente de novo.");
     }
-  }, []);
-  ouvirRef.current = iniciar;
-  const ouvir = useCallback(() => iniciar(0), [iniciar]);
+  }, [armarSilencio]);
 
-  const parar = useCallback(() => rec.current?.stop(), []);
-
-  return { suportado, ouvindo, parcial, erro, ouvir, parar };
+  return { suportado, ouvindo, parcial, erro, ouvir, parar: finalizar };
 }

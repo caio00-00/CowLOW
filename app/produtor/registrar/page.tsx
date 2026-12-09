@@ -107,6 +107,7 @@ export default function Registrar() {
               </button>
             </div>
             <p className="text-xl font-extrabold">{voz.ouvindo ? "Estou ouvindo… fale agora" : "Toque e fale o que aconteceu"}</p>
+            {voz.ouvindo && <p className="text-base text-mata-900/55">Pode fazer pausas. Toque no quadrado quando terminar.</p>}
             {voz.parcial && <p className="animate-surgir text-xl text-mata-900/70 italic">“{voz.parcial}”</p>}
             {voz.erro && <Aviso tipo="alerta">{voz.erro}</Aviso>}
             {!voz.suportado && <p className="text-base text-mata-900/55">Este navegador não tem reconhecimento de voz. Digite abaixo.</p>}
