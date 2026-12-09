@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
-import { chamarClaudeJSON, ErroHttp, respostaErro, usuarioDaRequisicao } from "@/lib/servidor";
+import { chamarIAJSON, ErroHttp, respostaErro, usuarioDaRequisicao } from "@/lib/servidor";
 import { SCHEMA_ASSISTENTE, SISTEMA_ASSISTENTE } from "@/lib/prompts/assistente";
 import { assistenteDemo, demoDeReserva, modoDemo, type DadosDemo } from "@/lib/demo";
 import { hojeISO, porAnimal, resumir, semanas } from "@/lib/calculos";
@@ -103,7 +103,7 @@ export async function POST(req: Request) {
     msgs.push({ role: "user", content: mensagem });
 
     const chamar = () =>
-      chamarClaudeJSON({
+      chamarIAJSON({
         system: `${SISTEMA_ASSISTENTE}\n\n<contexto_do_produtor>\n${contexto}</contexto_do_produtor>`,
         effort: "low",
         schema: SCHEMA_ASSISTENTE as unknown as Record<string, unknown>,
@@ -120,7 +120,7 @@ export async function POST(req: Request) {
       }
     } else bruto = await chamar();
     const v = Resp.safeParse(bruto);
-    if (!v.success) throw new ErroHttp(502, "Resposta inválida. Tente de novo.");
+    if (!v.success) throw new ErroHttp(502, "A IA respondeu de forma incompleta. Tente de novo.");
 
     // ---- registra pergunta e resposta (revisão da equipe) ----
     const agora = new Date().toISOString();

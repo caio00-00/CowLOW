@@ -1,4 +1,5 @@
 "use client";
+import { postarApi } from "@/lib/api";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
@@ -45,19 +46,15 @@ export default function PastoDetalhe() {
     setErro(null);
     setPasso("analisando");
     try {
-      const caminhos = await Promise.all(arquivos.map((a, i) => enviarFoto(sessao!.user.id, id, a, i)));
-      const r = await fetch("/api/triagem", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(await cabecalhoAuth()) },
-        body: JSON.stringify({ pasto_id: id, fotos: caminhos, respostas }),
+      const caminhos = await Promise.all(arquivos.map((a, i) => enviarFoto(sessao!.user.id, id, a, i))).catch(() => {
+        throw new Error("Não consegui enviar as fotos. Confira a internet e tente de novo.");
       });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.erro ?? "Falha na análise");
+      const j = await postarApi<{ triagem: Triagem }>("/api/triagem", { pasto_id: id, fotos: caminhos, respostas }, await cabecalhoAuth());
       setAtual(j.triagem as Triagem);
       setPasso("resultado");
       void carregar();
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Falha na análise");
+      setErro(e instanceof Error ? e.message : "A análise falhou. Tente de novo.");
       setPasso("perguntas");
     }
   }

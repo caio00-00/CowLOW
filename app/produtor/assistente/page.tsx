@@ -1,4 +1,5 @@
 "use client";
+import { postarApi } from "@/lib/api";
 import Link from "next/link";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -47,18 +48,16 @@ function Chat() {
     setMsgs((m) => [...m, { papel: "produtor", texto: p, em: new Date().toISOString() }]);
     setEnviando(true);
     try {
-      const r = await fetch("/api/assistente", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(await cabecalhoAuth()) },
-        body: JSON.stringify({ conversa_id: conversaId, mensagem: p, triagem_id: triagemId }),
-      });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.erro ?? "Falha");
+      const j = await postarApi<{ conversa_id: string; resposta: string; sugerir_tecnico: boolean }>(
+        "/api/assistente",
+        { conversa_id: conversaId, mensagem: p, triagem_id: triagemId },
+        await cabecalhoAuth(),
+      );
       setConversaId(j.conversa_id);
       localStorage.setItem(CHAVE, j.conversa_id);
       setMsgs((m) => [...m, { papel: "assistente", texto: j.resposta, em: new Date().toISOString(), tecnico: j.sugerir_tecnico }]);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Falha");
+      setErro(e instanceof Error ? e.message : "O assistente não respondeu. Tente de novo.");
     } finally {
       setEnviando(false);
     }

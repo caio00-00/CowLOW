@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
-import { chamarClaudeJSON, ErroHttp, respostaErro, usuarioDaRequisicao } from "@/lib/servidor";
+import { chamarIAJSON, ErroHttp, respostaErro, usuarioDaRequisicao } from "@/lib/servidor";
 import { SCHEMA_TRIAGEM, SISTEMA_TRIAGEM } from "@/lib/prompts/triagem";
 import { PERGUNTAS_TRIAGEM } from "@/lib/perguntas";
 import { demoDeReserva, modoDemo, triagemDemo } from "@/lib/demo";
@@ -61,7 +61,7 @@ export async function POST(req: Request) {
         .join("\n");
       const prop = pasto.propriedades as { nome?: string; municipio?: string } | null;
 
-      const bruto = await chamarClaudeJSON({
+      const bruto = await chamarIAJSON({
         system: SISTEMA_TRIAGEM,
         effort: "medium",
         schema: SCHEMA_TRIAGEM as unknown as Record<string, unknown>,
@@ -95,7 +95,7 @@ export async function POST(req: Request) {
     } else bruto = await chamar();
 
     const validado = Resultado.safeParse(bruto);
-    if (!validado.success) throw new ErroHttp(502, "A análise voltou incompleta. Tente de novo.");
+    if (!validado.success) throw new ErroHttp(502, "A IA respondeu de forma incompleta. Tente de novo.");
     const resultado: ResultadoTriagem = {
       ...validado.data,
       aviso: AVISO_LABORATORIO, // frase obrigatória, sempre a mesma
