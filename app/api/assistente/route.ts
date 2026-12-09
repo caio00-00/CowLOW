@@ -2,7 +2,7 @@ import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
 import { chamarClaudeJSON, ErroHttp, respostaErro, usuarioDaRequisicao } from "@/lib/servidor";
 import { SCHEMA_ASSISTENTE, SISTEMA_ASSISTENTE } from "@/lib/prompts/assistente";
-import { resumir, semanas } from "@/lib/calculos";
+import { hojeISO, porAnimal, resumir, semanas } from "@/lib/calculos";
 import { NOME_CATEGORIA, type Categoria, type Lancamento, type MensagemChat, type Triagem } from "@/lib/tipos";
 
 export const maxDuration = 60;
@@ -32,21 +32,36 @@ export async function POST(req: Request) {
     if (prop) {
       const desde = new Date();
       desde.setDate(desde.getDate() - 60);
-      const [{ data: lancs }, { data: pastos }, { data: visitas }] = await Promise.all([
-        db.from("lancamentos").select("tipo,categoria,valor,litros,data").eq("propriedade_id", prop.id).gte("data", desde.toISOString().slice(0, 10)),
+      const [{ data: lancs }, { data: pastos }, { data: visitas }, { data: lotes }] = await Promise.all([
+        db.from("lancamentos").select("tipo,categoria,valor,litros,quantidade,unidade,data").eq("propriedade_id", prop.id).gte("data", desde.toISOString().slice(0, 10)),
         db.from("pastos").select("id,nome,tipo_capim,area_ha").eq("propriedade_id", prop.id),
         db.from("visitas").select("status,motivo,data_agendada").eq("propriedade_id", prop.id).order("criado_em", { ascending: false }).limit(3),
+        db.from("lotes").select("nome,categoria,qtd_animais").eq("propriedade_id", prop.id),
       ]);
-      const ls = (lancs ?? []).map((l) => ({ ...l, valor: l.valor === null ? null : Number(l.valor), litros: l.litros === null ? null : Number(l.litros) })) as Lancamento[];
+      const ls = (lancs ?? []).map((l) => ({
+        ...l,
+        valor: l.valor === null ? null : Number(l.valor),
+        litros: l.litros === null ? null : Number(l.litros),
+        quantidade: l.quantidade === null ? null : Number(l.quantidade),
+      })) as Lancamento[];
       const ref = prop.preco_leite_referencia ? Number(prop.preco_leite_referencia) : null;
       const r = resumir(ls, ref);
-      const sem = semanas(ls, ref).slice(0, 4);
+      const sem = semanas(ls, ref).slice(0, 5);
+      const desde30 = new Date();
+      desde30.setDate(desde30.getDate() - 30);
+      const a = porAnimal(ls.filter((l) => l.data >= hojeISO(desde30)), (lotes ?? []).map((l) => ({ ...l, qtd_animais: Number(l.qtd_animais) })), ref);
       contexto +=
         `Propriedade: ${prop.nome}, ${prop.municipio ?? "município não informado"}, ${prop.area_ha ?? "?"} ha.\n` +
         `Últimos 60 dias: gastos ${r$(r.gastos)}, leite ${r.litrosProduzidos} L, custo por litro ${r$(r.custoPorLitro)}, ` +
         `custo de ração+volumoso por litro ${r$(r.custoAlimentacaoPorLitro)}, preço médio recebido ${r$(r.precoMedio)}${r.precoUsadoEhReferencia ? " (referência informada)" : ""}, lucro por litro ${r$(r.lucroPorLitro)}.\n` +
         `Gastos por categoria: ${(Object.entries(r.porCategoria) as [Categoria, number][]).filter(([, v]) => v > 0).map(([c, v]) => `${NOME_CATEGORIA[c]} ${r$(v)}`).join("; ") || "nenhum"}.\n` +
-        `Semanas recentes (custo/L vs preço): ${sem.map((s) => `${s.inicio}: ${r$(s.resumo.custoPorLitro)} vs ${r$(s.resumo.precoMedio)}${s.prejuizo ? " PREJUÍZO" : ""}`).join(" | ") || "sem dados"}.\n` +
+        `Semanas recentes (custo/L vs preço): ${sem.map((s) => `${s.inicio}: ${r$(s.resumo.custoPorLitro)} vs ${r$(s.resumo.precoMedio)}${s.emAndamento ? " (semana em andamento, incompleta)" : s.prejuizo ? " PREJUÍZO" : ""}`).join(" | ") || "sem dados"}.\n` +
+        `Rebanho: ${(lotes ?? []).map((l) => `${l.nome} ${l.qtd_animais}`).join(", ") || "não cadastrado"}.\n` +
+        (a.totalAnimais > 0
+          ? `Por animal, últimos 30 dias: leite ${a.litrosPorVacaDia === null ? "?" : a.litrosPorVacaDia.toFixed(1)} L por vaca/dia; valor do leite ${r$(a.receitaPorVaca)} por vaca; ` +
+            `gasto ${r$(a.custoPorAnimal)} por animal; ração+volumoso ${r$(a.custoAlimentacaoPorAnimal)} por animal; saldo ${r$(a.saldoPorVaca)} por vaca` +
+            `${a.consumo.length ? `; consumo: ${a.consumo.map((c) => `${NOME_CATEGORIA[c.categoria]} ${c.porAnimal.toFixed(1)} ${c.unidade} por animal`).join(", ")}` : ""}.\n`
+          : "") +
         `Pastos: ${(pastos ?? []).map((p) => `${p.nome}${p.tipo_capim ? ` (${p.tipo_capim})` : ""}`).join(", ") || "nenhum"}.\n` +
         `Pedidos de técnico recentes: ${(visitas ?? []).map((v) => `${v.status}${v.motivo ? ` – ${v.motivo}` : ""}`).join("; ") || "nenhum"}.\n`;
 

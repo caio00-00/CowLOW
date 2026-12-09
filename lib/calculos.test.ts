@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inicioDaSemana, resumir, semanas } from "./calculos";
+import { inicioDaSemana, porAnimal, resumir, semanas } from "./calculos";
 
 // Conferido à mão:
 // gastos: ração 600 + silagem 400 + vacina 200 = 1200 ; alimentação = 1000
@@ -47,9 +47,65 @@ describe("semanas e alerta", () => {
       { tipo: "gasto", categoria: "racao", valor: 1500, litros: null, data: "2026-12-14" },
       { tipo: "leite", categoria: null, valor: null, litros: 500, data: "2026-12-15" },
     ] as never[];
-    const s = semanas(ls);
+    const s = semanas(ls, null, "2026-12-28");
     expect(s[0].inicio).toBe("2026-12-14");
     expect(s[0].prejuizo).toBe(true);
     expect(s[1].prejuizo).toBe(false);
+  });
+});
+
+describe("semana em andamento", () => {
+  // segunda 07/12: ração 600 e só 1 dia de leite (60 L) → custo 10,00/L, mas a semana não acabou
+  const ls = [
+    { tipo: "gasto", categoria: "racao", valor: 600, litros: null, data: "2026-12-07" },
+    { tipo: "leite", categoria: null, valor: null, litros: 60, data: "2026-12-07" },
+  ] as never[];
+  it("não gera alerta na semana corrente", () => {
+    const s = semanas(ls, 2.5, "2026-12-08");
+    expect(s[0].emAndamento).toBe(true);
+    expect(s[0].prejuizo).toBe(false);
+  });
+  it("gera alerta depois que a semana fecha", () => {
+    const s = semanas(ls, 2.5, "2026-12-14");
+    expect(s[0].emAndamento).toBe(false);
+    expect(s[0].prejuizo).toBe(true);
+  });
+});
+
+describe("por animal (item 3.4)", () => {
+  // rebanho: 10 em lactação + 5 secas = 15 animais
+  // leite 600 L em 2 dias → 600 / 10 / 2 = 30 L por vaca/dia
+  // valor do leite = 600 × 2,50 = 1500 → 150 por vaca ; gastos 1200 / 15 = 80 por animal
+  // alimentação 1000 / 15 = 66,67 ; saldo (1500 − 1200) / 10 = 30 por vaca
+  const lotes = [
+    { nome: "Vacas em lactação", qtd_animais: 10 },
+    { nome: "Vacas secas", qtd_animais: 5 },
+  ];
+  const ls = [
+    ...base.map((l) => ({ ...l })),
+    { tipo: "gasto", categoria: "racao", valor: 0, litros: null, quantidade: 30, unidade: "saco", data: "2026-12-07" },
+  ] as never[];
+  it("bate com a conta feita à mão", () => {
+    const a = porAnimal(ls, lotes);
+    expect(a.totalAnimais).toBe(15);
+    expect(a.vacasLactacao).toBe(10);
+    expect(a.lactacaoEstimada).toBe(false);
+    expect(a.litrosPorVacaDia).toBeCloseTo(30, 4);
+    expect(a.receitaPorVaca).toBeCloseTo(150, 4);
+    expect(a.custoPorAnimal).toBeCloseTo(80, 4);
+    expect(a.custoAlimentacaoPorAnimal).toBeCloseTo(66.6667, 3);
+    expect(a.saldoPorVaca).toBeCloseTo(30, 4);
+    expect(a.consumo).toEqual([{ categoria: "racao", unidade: "saco", quantidade: 30, porAnimal: 2 }]);
+  });
+  it("sem lote de lactação usa o rebanho todo e avisa", () => {
+    const a = porAnimal(ls, [{ nome: "Rebanho", qtd_animais: 20 }]);
+    expect(a.vacasLactacao).toBe(20);
+    expect(a.lactacaoEstimada).toBe(true);
+  });
+  it("sem lotes não divide por zero", () => {
+    const a = porAnimal(ls, []);
+    expect(a.custoPorAnimal).toBeNull();
+    expect(a.litrosPorVacaDia).toBeNull();
+    expect(a.consumo).toEqual([]);
   });
 });

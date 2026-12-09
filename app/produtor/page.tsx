@@ -2,18 +2,18 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
-  ArrowRight, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, House, Lightbulb, Milk, Mic, Tag, TrendingDown, TrendingUp, Wheat,
+  ArrowRight, Beef, ChevronLeft, Clock, Coins, ChevronRight, CircleAlert, CircleCheck, House, Lightbulb, Milk, Mic, Tag, TrendingDown, TrendingUp, Wheat,
 } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
 import { Aviso, Selo, cascata } from "@/components/ui";
 import { ICONE_CATEGORIA } from "@/components/icones";
-import { doMes, numero, reais, resumir, semanas } from "@/lib/calculos";
+import { doMes, numero, porAnimal, reais, resumir, semanas } from "@/lib/calculos";
 import { NOME_CATEGORIA, type Categoria } from "@/lib/tipos";
 
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
 export default function Inicio() {
-  const { perfil, propriedade, propriedades, lancamentos, escolherPropriedade } = useSessao();
+  const { perfil, propriedade, propriedades, lotes, lancamentos, escolherPropriedade } = useSessao();
   const hoje = new Date();
   const [desloc, setDesloc] = useState(0);
   const ref = new Date(hoje.getFullYear(), hoje.getMonth() - desloc, 1);
@@ -23,8 +23,9 @@ export default function Inicio() {
 
   const precoRef = propriedade?.preco_leite_referencia ? Number(propriedade.preco_leite_referencia) : null;
   const r = useMemo(() => resumir(doMes(lancamentos, ano, mes), precoRef), [lancamentos, ano, mes, precoRef]);
+  const animal = useMemo(() => porAnimal(doMes(lancamentos, ano, mes), lotes, precoRef), [lancamentos, lotes, ano, mes, precoRef]);
   const sems = useMemo(() => semanas(lancamentos, precoRef).slice(0, 6), [lancamentos, precoRef]);
-  const semanasPrejuizo = sems.slice(0, 4).filter((s) => s.prejuizo);
+  const semanasPrejuizo = sems.slice(0, 5).filter((s) => s.prejuizo);
 
   if (!propriedade)
     return (
@@ -108,6 +109,70 @@ export default function Inicio() {
         </div>
       </div>
 
+      <section className="cartao entrada" style={cascata(4)}>
+        <div className="mb-3 flex items-center gap-3">
+          <Selo icone={Beef} cor="terra" tamanho="sm" />
+          <div className="min-w-0 flex-1">
+            <h2 className="subtitulo">Por animal no mês</h2>
+            {animal.totalAnimais > 0 && (
+              <p className="text-sm text-mata-900/55">
+                {animal.totalAnimais} animais{animal.lactacaoEstimada ? "" : `, ${animal.vacasLactacao} em lactação`}
+              </p>
+            )}
+          </div>
+        </div>
+        {animal.totalAnimais === 0 ? (
+          <div className="space-y-3">
+            <p className="text-base text-mata-900/60">Cadastre quantos animais você tem para ver o custo e o leite de cada vaca.</p>
+            <Link href="/produtor/propriedade" className="botao-sec w-full">Cadastrar rebanho <ArrowRight className="h-5 w-5" /></Link>
+          </div>
+        ) : (
+          <>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-4">
+              <div>
+                <dt className="text-sm font-semibold text-mata-900/60">Leite por vaca</dt>
+                <dd className="num text-xl font-extrabold">{animal.litrosPorVacaDia === null ? "—" : `${numero(animal.litrosPorVacaDia, 1)} L/dia`}</dd>
+              </div>
+              <div>
+                <dt className="text-sm font-semibold text-mata-900/60">Leite vale por vaca</dt>
+                <dd className="num text-xl font-extrabold text-pasto-700">{reais(animal.receitaPorVaca, 0)}</dd>
+              </div>
+              <div>
+                <dt className="text-sm font-semibold text-mata-900/60">Gasto por animal</dt>
+                <dd className="num text-xl font-extrabold">{reais(animal.custoPorAnimal, 0)}</dd>
+              </div>
+              <div>
+                <dt className="text-sm font-semibold text-mata-900/60">Comida por animal</dt>
+                <dd className="num text-xl font-extrabold text-terra-700">{reais(animal.custoAlimentacaoPorAnimal, 0)}</dd>
+              </div>
+            </dl>
+            {animal.saldoPorVaca !== null && (
+              <p className={`mt-4 flex items-center gap-2 rounded-2xl p-3 text-base font-bold ${animal.saldoPorVaca < 0 ? "bg-red-50 text-red-800" : "bg-pasto-100 text-pasto-700"}`}>
+                <Coins className="h-5 w-5 shrink-0" />
+                <span>
+                  {animal.saldoPorVaca < 0 ? "Cada vaca deu prejuízo de " : "Cada vaca deixou "}
+                  <span className="num">{reais(Math.abs(animal.saldoPorVaca), 0)}</span>
+                  {animal.saldoPorVaca < 0 ? " no mês" : " de sobra no mês"}
+                </span>
+              </p>
+            )}
+            {animal.consumo.length > 0 && (
+              <ul className="mt-3 space-y-1 text-base text-mata-900/70">
+                {animal.consumo.map((c) => (
+                  <li key={`${c.categoria}-${c.unidade}`}>
+                    {NOME_CATEGORIA[c.categoria].split(" (")[0]}: <b className="num">{numero(c.porAnimal, 1)} {c.unidade}{c.porAnimal >= 2 && !c.unidade.endsWith("s") ? "s" : ""}</b> por animal
+                    <span className="num text-mata-900/45"> ({numero(c.quantidade, 1)} no mês)</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-3 text-sm text-mata-900/50">
+              Leite e valor do leite contam {animal.lactacaoEstimada ? "o rebanho todo (cadastre um lote \"Vacas em lactação\")" : "só as vacas em lactação"}. Gastos e comida dividem por todos os animais.
+            </p>
+          </>
+        )}
+      </section>
+
       {semanasPrejuizo.length > 0 && (
         <Aviso tipo="erro">
           <p className="font-extrabold">Prejuízo em {semanasPrejuizo.length === 1 ? "uma semana" : `${semanasPrejuizo.length} semanas`}</p>
@@ -178,16 +243,21 @@ export default function Inicio() {
               const sem = s.resumo.custoPorLitro === null;
               return (
                 <li key={s.inicio} className="flex items-center gap-3 py-3">
-                  {s.prejuizo ? (
+                  {s.emAndamento ? (
+                    <Clock className="h-6 w-6 shrink-0 text-mata-900/35" aria-label="Semana em andamento" />
+                  ) : s.prejuizo ? (
                     <CircleAlert className="h-6 w-6 shrink-0 text-red-600" aria-label="Prejuízo" />
                   ) : sem ? (
                     <span className="h-6 w-6 shrink-0 rounded-full border-2 border-dashed border-creme-300" aria-hidden />
                   ) : (
                     <CircleCheck className="h-6 w-6 shrink-0 text-pasto-600" aria-label="Lucro" />
                   )}
-                  <span className="flex-1 font-bold">Semana de {s.inicio.slice(8, 10)}/{s.inicio.slice(5, 7)}</span>
+                  <span className="flex-1 font-bold">
+                    Semana de {s.inicio.slice(8, 10)}/{s.inicio.slice(5, 7)}
+                    {s.emAndamento && <span className="block text-sm font-semibold text-mata-900/45">em andamento</span>}
+                  </span>
                   <span className="text-right">
-                    <span className={`num block font-extrabold ${s.prejuizo ? "text-red-700" : ""}`}>{reais(s.resumo.custoPorLitro)}</span>
+                    <span className={`num block font-extrabold ${s.prejuizo ? "text-red-700" : s.emAndamento ? "text-mata-900/50" : ""}`}>{reais(s.resumo.custoPorLitro)}</span>
                     <span className="num block text-sm text-mata-900/50">preço {reais(s.resumo.precoMedio)}</span>
                   </span>
                 </li>

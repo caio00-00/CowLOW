@@ -73,10 +73,21 @@ export interface Semana {
   inicio: string;
   resumo: Resumo;
   prejuizo: boolean;
+  /** semana corrente, ainda incompleta: não gera alerta (a ração comprada na segunda distorce o custo) */
+  emAndamento: boolean;
 }
 
-/** Agrupa por semana e marca as semanas em que o custo por litro passou do preço recebido. */
-export function semanas(lancs: L[], precoReferencia: number | null = null): Semana[] {
+/** Data local de hoje no formato AAAA-MM-DD */
+export function hojeISO(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * Agrupa por semana e marca as semanas em que o custo por litro passou do preço recebido.
+ * A semana de `hoje` fica marcada como em andamento e nunca conta como prejuízo.
+ */
+export function semanas(lancs: L[], precoReferencia: number | null = null, hoje: string = hojeISO()): Semana[] {
+  const semanaAtual = inicioDaSemana(hoje);
   const grupos = new Map<string, L[]>();
   for (const l of lancs) {
     const k = inicioDaSemana(l.data);
@@ -89,13 +100,105 @@ export function semanas(lancs: L[], precoReferencia: number | null = null): Sema
     .sort(([a], [b]) => (a < b ? 1 : -1))
     .map(([inicio, ls]) => {
       const resumo = resumir(ls, geral);
+      const emAndamento = inicio >= semanaAtual;
       const prejuizo =
-        resumo.custoPorLitro !== null && resumo.precoMedio !== null && resumo.custoPorLitro > resumo.precoMedio;
-      return { inicio, resumo, prejuizo };
+        !emAndamento && resumo.custoPorLitro !== null && resumo.precoMedio !== null && resumo.custoPorLitro > resumo.precoMedio;
+      return { inicio, resumo, prejuizo, emAndamento };
     });
 }
 
-export function doMes(lancs: L[], ano: number, mes: number) {
+// ---------------------------------------------------------------------------
+// Indicadores por animal (item 3.4 do edital: custo, receita, consumo e produção por animal)
+// ---------------------------------------------------------------------------
+
+export interface LoteBase {
+  nome: string;
+  categoria?: string | null;
+  qtd_animais: number;
+}
+
+export interface ConsumoAnimal {
+  categoria: Categoria;
+  unidade: string;
+  quantidade: number;
+  porAnimal: number;
+}
+
+export interface PorAnimal {
+  totalAnimais: number;
+  vacasLactacao: number;
+  /** true quando nenhum lote é de vacas em lactação e usamos o rebanho todo */
+  lactacaoEstimada: boolean;
+  diasComLeite: number;
+  /** leite produzido ÷ vacas em lactação ÷ dias com registro de leite */
+  litrosPorVacaDia: number | null;
+  /** valor do leite produzido (litros × preço médio) ÷ vacas em lactação */
+  receitaPorVaca: number | null;
+  /** todos os gastos ÷ animais do rebanho */
+  custoPorAnimal: number | null;
+  /** ração + volumoso ÷ animais do rebanho */
+  custoAlimentacaoPorAnimal: number | null;
+  /** (valor do leite − gastos) ÷ vacas em lactação */
+  saldoPorVaca: number | null;
+  /** quantidades de ração, volumoso e sal registradas, por animal */
+  consumo: ConsumoAnimal[];
+}
+
+const LACTACAO = /lacta/i;
+const COM_CONSUMO: Categoria[] = ["racao", "volumoso", "sal_mineral"];
+
+/**
+ * Divide os números do período pelo rebanho cadastrado nos lotes.
+ * Produção e receita usam as vacas em lactação; custo e consumo usam o rebanho todo
+ * (vaca seca e novilha também comem).
+ */
+export function porAnimal(
+  lancs: (L & Pick<Lancamento, "quantidade" | "unidade">)[],
+  lotes: LoteBase[],
+  precoReferencia: number | null = null,
+): PorAnimal {
+  const r = resumir(lancs, precoReferencia);
+  const totalAnimais = lotes.reduce((s, l) => s + Math.max(0, Number(l.qtd_animais) || 0), 0);
+  const emLactacao = lotes
+    .filter((l) => LACTACAO.test(l.nome) || LACTACAO.test(l.categoria ?? ""))
+    .reduce((s, l) => s + Math.max(0, Number(l.qtd_animais) || 0), 0);
+  const lactacaoEstimada = emLactacao === 0;
+  const vacasLactacao = lactacaoEstimada ? totalAnimais : emLactacao;
+  const diasComLeite = new Set(lancs.filter((l) => l.tipo === "leite" && Number(l.litros ?? 0) > 0).map((l) => l.data)).size;
+
+  const div = (a: number | null, b: number) => (a === null || b <= 0 ? null : a / b);
+  const valorLeite = r.precoMedio !== null && r.litrosProduzidos > 0 ? r.litrosProduzidos * r.precoMedio : null;
+
+  const acum = new Map<string, ConsumoAnimal>();
+  for (const l of lancs) {
+    if (l.tipo !== "gasto" || !l.categoria || !COM_CONSUMO.includes(l.categoria)) continue;
+    const q = Number(l.quantidade ?? 0);
+    if (!(q > 0)) continue;
+    const unidade = (l.unidade || "unidade").toLowerCase();
+    const k = `${l.categoria}|${unidade}`;
+    const atual = acum.get(k) ?? { categoria: l.categoria, unidade, quantidade: 0, porAnimal: 0 };
+    atual.quantidade += q;
+    acum.set(k, atual);
+  }
+  const consumo = totalAnimais > 0
+    ? [...acum.values()].map((c) => ({ ...c, porAnimal: c.quantidade / totalAnimais }))
+    : [];
+
+  return {
+    totalAnimais,
+    vacasLactacao,
+    lactacaoEstimada,
+    diasComLeite,
+    litrosPorVacaDia: vacasLactacao > 0 && diasComLeite > 0 ? r.litrosProduzidos / vacasLactacao / diasComLeite : null,
+    receitaPorVaca: div(valorLeite, vacasLactacao),
+    custoPorAnimal: totalAnimais > 0 && r.gastos > 0 ? r.gastos / totalAnimais : null,
+    custoAlimentacaoPorAnimal: totalAnimais > 0 && r.gastosAlimentacao > 0 ? r.gastosAlimentacao / totalAnimais : null,
+    saldoPorVaca: valorLeite !== null && vacasLactacao > 0 ? (valorLeite - r.gastos) / vacasLactacao : null,
+    consumo,
+  };
+}
+
+export function doMes<T extends L>(lancs: T[], ano: number, mes: number): T[] {
   const prefixo = `${ano}-${String(mes).padStart(2, "0")}`;
   return lancs.filter((l) => l.data.startsWith(prefixo));
 }
