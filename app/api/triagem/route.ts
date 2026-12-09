@@ -3,6 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { chamarClaudeJSON, ErroHttp, respostaErro, usuarioDaRequisicao } from "@/lib/servidor";
 import { SCHEMA_TRIAGEM, SISTEMA_TRIAGEM } from "@/lib/prompts/triagem";
 import { PERGUNTAS_TRIAGEM } from "@/lib/perguntas";
+import { demoDeReserva, modoDemo, triagemDemo } from "@/lib/demo";
 import { AVISO_LABORATORIO, type ResultadoTriagem } from "@/lib/tipos";
 
 export const maxDuration = 120;
@@ -45,40 +46,53 @@ export async function POST(req: Request) {
       .single();
     if (e1) throw new ErroHttp(400, e1.message);
 
-    // baixa as fotos do bucket privado (como o usuário) e manda para a IA
-    const imagens: Anthropic.Beta.BetaContentBlockParam[] = [];
-    for (const caminho of fotos) {
-      const { data, error } = await db.storage.from("fotos").download(caminho);
-      if (error || !data) throw new ErroHttp(400, "Não consegui ler uma das fotos. Tente enviar de novo.");
-      const b64 = Buffer.from(await data.arrayBuffer()).toString("base64");
-      imagens.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } });
-    }
+    const chamar = async () => {
+      // baixa as fotos do bucket privado (como o usuário) e manda para a IA
+      const imagens: Anthropic.Beta.BetaContentBlockParam[] = [];
+      for (const caminho of fotos) {
+        const { data, error } = await db.storage.from("fotos").download(caminho);
+        if (error || !data) throw new ErroHttp(400, "Não consegui ler uma das fotos. Tente enviar de novo.");
+        const b64 = Buffer.from(await data.arrayBuffer()).toString("base64");
+        imagens.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } });
+      }
 
-    const textoRespostas = PERGUNTAS_TRIAGEM.filter((q) => respostas[q.id])
-      .map((q) => `- ${q.texto} → ${respostas[q.id]}`)
-      .join("\n");
-    const prop = pasto.propriedades as { nome?: string; municipio?: string } | null;
+      const textoRespostas = PERGUNTAS_TRIAGEM.filter((q) => respostas[q.id])
+        .map((q) => `- ${q.texto} → ${respostas[q.id]}`)
+        .join("\n");
+      const prop = pasto.propriedades as { nome?: string; municipio?: string } | null;
 
-    const bruto = await chamarClaudeJSON({
-      system: SISTEMA_TRIAGEM,
-      effort: "medium",
-      schema: SCHEMA_TRIAGEM as unknown as Record<string, unknown>,
-      messages: [
-        {
-          role: "user",
-          content: [
-            ...imagens,
-            {
-              type: "text",
-              text:
-                `Pasto: ${pasto.nome}${pasto.tipo_capim ? ` (capim: ${pasto.tipo_capim})` : ""}${pasto.area_ha ? `, ${pasto.area_ha} ha` : ""}.\n` +
-                `Município: ${prop?.municipio ?? "não informado"}. Mês atual: ${new Date().toLocaleDateString("pt-BR", { month: "long" })}.\n\n` +
-                `Respostas do produtor:\n${textoRespostas || "(sem respostas)"}\n\nFaça a triagem.`,
-            },
-          ],
-        },
-      ],
-    });
+      const bruto = await chamarClaudeJSON({
+        system: SISTEMA_TRIAGEM,
+        effort: "medium",
+        schema: SCHEMA_TRIAGEM as unknown as Record<string, unknown>,
+        messages: [
+          {
+            role: "user",
+            content: [
+              ...imagens,
+              {
+                type: "text",
+                text:
+                  `Pasto: ${pasto.nome}${pasto.tipo_capim ? ` (capim: ${pasto.tipo_capim})` : ""}${pasto.area_ha ? `, ${pasto.area_ha} ha` : ""}.\n` +
+                  `Município: ${prop?.municipio ?? "não informado"}. Mês atual: ${new Date().toLocaleDateString("pt-BR", { month: "long" })}.\n\n` +
+                  `Respostas do produtor:\n${textoRespostas || "(sem respostas)"}\n\nFaça a triagem.`,
+              },
+            ],
+          },
+        ],
+      });
+      return bruto;
+    };
+    let bruto: unknown;
+    if (modoDemo()) bruto = triagemDemo(respostas);
+    else if (demoDeReserva()) {
+      try {
+        bruto = await chamar();
+      } catch (e) {
+        console.error("IA falhou; usando triagem de demonstração", e);
+        bruto = triagemDemo(respostas);
+      }
+    } else bruto = await chamar();
 
     const validado = Resultado.safeParse(bruto);
     if (!validado.success) throw new ErroHttp(502, "A análise voltou incompleta. Tente de novo.");

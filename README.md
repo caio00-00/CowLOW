@@ -80,6 +80,7 @@ As regras de acesso (RLS) foram testadas num Postgres local simulando o Supabase
 | Dexie | IndexedDB offline | Apache-2.0 |
 | Zod | validação | MIT |
 | Anthropic SDK + Claude API (`claude-opus-5-5`) | triagem por foto e assistente | MIT (SDK) + termos comerciais Anthropic |
+| Google Gemini API (`gemini-2.5-flash`, opcional) | alternativa gratuita para testes do assistente e da triagem | termos Google AI Studio |
 | Web Speech API (Google, no Chrome) | voz para texto | recurso do navegador |
 | Vitest | testes | MIT |
 | WhatsApp (links wa.me) | avisos | termos Meta |

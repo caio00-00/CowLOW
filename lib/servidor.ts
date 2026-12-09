@@ -2,6 +2,7 @@ import "server-only";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Usuario } from "./tipos";
+import { chamarGeminiJSON, ErroGemini, MODELO_GEMINI, usaGemini } from "./gemini";
 
 const URL_SB = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const ANON = (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!;
@@ -45,6 +46,16 @@ export const MODELO = process.env.CLAUDE_MODEL || "claude-opus-5-5";
 
 export function respostaErro(e: unknown) {
   if (e instanceof ErroHttp) return Response.json({ erro: e.message }, { status: e.status });
+  if (e instanceof ErroGemini) {
+    console.error("Erro da API Gemini", e.status, e.message);
+    let erro = "O serviço de análise (Gemini) está indisponível. Tente de novo em instantes.";
+    if (e.status === 400 && /api key|api_key/i.test(e.message)) erro = "Chave do Gemini inválida (GEMINI_API_KEY). Confira a variável na Vercel e faça Redeploy.";
+    else if (e.status === 401 || e.status === 403) erro = "Chave do Gemini inválida ou sem permissão (GEMINI_API_KEY). Confira a variável na Vercel.";
+    else if (e.status === 404) erro = `Modelo "${MODELO_GEMINI}" não encontrado no Gemini. Ajuste GEMINI_MODEL na Vercel.`;
+    else if (e.status === 429) erro = "Limite do plano gratuito do Gemini atingido. Espere 1 minuto e tente de novo.";
+    else if (e.status === 400) erro = "O Gemini recusou o pedido (erro 400). Veja os logs da Vercel para o detalhe.";
+    return Response.json({ erro: `${erro} [${e.status}]` }, { status: 502 });
+  }
   if (e instanceof Anthropic.RateLimitError) return Response.json({ erro: "Muitas consultas agora. Tente em 1 minuto." }, { status: 429 });
   if (e instanceof Anthropic.APIError) {
     console.error("Erro da API Claude", e.status, e.message);
@@ -73,6 +84,7 @@ export async function chamarClaudeJSON(opts: {
   schema: Record<string, unknown>;
   effort?: "low" | "medium" | "high";
 }): Promise<unknown> {
+  if (usaGemini()) return chamarGeminiJSON(opts);
   const resp = await claude().beta.messages.create({
     model: MODELO,
     max_tokens: 16000,

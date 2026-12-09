@@ -2,6 +2,7 @@ import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
 import { chamarClaudeJSON, ErroHttp, respostaErro, usuarioDaRequisicao } from "@/lib/servidor";
 import { SCHEMA_ASSISTENTE, SISTEMA_ASSISTENTE } from "@/lib/prompts/assistente";
+import { assistenteDemo, demoDeReserva, modoDemo, type DadosDemo } from "@/lib/demo";
 import { hojeISO, porAnimal, resumir, semanas } from "@/lib/calculos";
 import { NOME_CATEGORIA, type Categoria, type Lancamento, type MensagemChat, type Triagem } from "@/lib/tipos";
 
@@ -29,6 +30,7 @@ export async function POST(req: Request) {
     const prop = props?.[0];
     let contexto = `Produtor: ${perfil.nome || "sem nome"}.\n`;
     let triagemUsada: string | null = null;
+    const demo: DadosDemo = { r: null, semanas: [], animal: null, triagem: null };
     if (prop) {
       const desde = new Date();
       desde.setDate(desde.getDate() - 60);
@@ -50,6 +52,7 @@ export async function POST(req: Request) {
       const desde30 = new Date();
       desde30.setDate(desde30.getDate() - 30);
       const a = porAnimal(ls.filter((l) => l.data >= hojeISO(desde30)), (lotes ?? []).map((l) => ({ ...l, qtd_animais: Number(l.qtd_animais) })), ref);
+      Object.assign(demo, { r, semanas: sem, animal: a.totalAnimais > 0 ? a : null });
       contexto +=
         `Propriedade: ${prop.nome}, ${prop.municipio ?? "município não informado"}, ${prop.area_ha ?? "?"} ha.\n` +
         `Últimos 60 dias: gastos ${r$(r.gastos)}, leite ${r.litrosProduzidos} L, custo por litro ${r$(r.custoPorLitro)}, ` +
@@ -74,6 +77,7 @@ export async function POST(req: Request) {
         if (t?.resultado) {
           triagemUsada = t.id;
           const nomePasto = pastos?.find((p) => p.id === t.pasto_id)?.nome;
+          demo.triagem = { pasto: nomePasto ?? "pasto", resumo: t.resultado.resumo, recomendaTecnico: t.resultado.recomenda_tecnico };
           contexto +=
             `Triagem por foto mais relevante (${t.data.slice(0, 10)}, pasto ${nomePasto}): confiança ${t.resultado.confianca}; ` +
             `resumo: ${t.resultado.resumo}; indícios: ${t.resultado.indicios.map((i) => i.titulo).join(", ") || "nenhum"}; ` +
@@ -98,12 +102,23 @@ export async function POST(req: Request) {
     }));
     msgs.push({ role: "user", content: mensagem });
 
-    const bruto = await chamarClaudeJSON({
-      system: `${SISTEMA_ASSISTENTE}\n\n<contexto_do_produtor>\n${contexto}</contexto_do_produtor>`,
-      effort: "low",
-      schema: SCHEMA_ASSISTENTE as unknown as Record<string, unknown>,
-      messages: msgs,
-    });
+    const chamar = () =>
+      chamarClaudeJSON({
+        system: `${SISTEMA_ASSISTENTE}\n\n<contexto_do_produtor>\n${contexto}</contexto_do_produtor>`,
+        effort: "low",
+        schema: SCHEMA_ASSISTENTE as unknown as Record<string, unknown>,
+        messages: msgs,
+      });
+    let bruto: unknown;
+    if (modoDemo()) bruto = assistenteDemo(mensagem, demo);
+    else if (demoDeReserva()) {
+      try {
+        bruto = await chamar();
+      } catch (e) {
+        console.error("IA falhou; usando resposta de demonstração", e);
+        bruto = assistenteDemo(mensagem, demo);
+      }
+    } else bruto = await chamar();
     const v = Resp.safeParse(bruto);
     if (!v.success) throw new ErroHttp(502, "Resposta inválida. Tente de novo.");
 
