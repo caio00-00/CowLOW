@@ -164,3 +164,26 @@ describe("roteiro da demo no WhatsApp", () => {
     expect(tabelas.usuarios[0].whatsapp_id).toBeNull();
   });
 });
+
+describe("envio para a Meta", () => {
+  it("manda com o 9 e, se der 131030, tenta sem o 9", async () => {
+    const real = await vi.importActual<typeof import("./meta")>("./meta");
+    process.env.WHATSAPP_TOKEN = "t";
+    process.env.WHATSAPP_PHONE_NUMBER_ID = "1";
+    const para: string[] = [];
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (_u: string, init: { body: string }) => {
+      const to = JSON.parse(init.body).to as string;
+      para.push(to);
+      return to === "5599992054598"
+        ? new Response('{"error":{"code":131030}}', { status: 400 })
+        : new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch;
+    try {
+      await real.enviarTexto({ numero: "559992054598", userId: null }, "oi");
+      expect(para).toEqual(["5599992054598", "559992054598"]);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHmac } from "node:crypto";
-import { assinaturaValida, chaveRemetente, lerMensagens } from "./meta";
+import { assinaturaValida, chaveRemetente, lerMensagens, numeroComNove } from "./meta";
 import { aplicarCorrecao, decidirIntencao, textoCusto, textoEntendido } from "./intencao";
 import { resumir } from "../calculos";
 
@@ -113,5 +113,14 @@ describe("correção e textos", () => {
     expect(t).toContain("Custo do litro: *R$ 2,68*");
     expect(t).toContain("Prejuízo: *R$ 0,23 por litro*");
     expect(t).toContain("ração, 67% do total");
+  });
+});
+
+describe("9 do celular brasileiro", () => {
+  it("coloca o 9 no celular que chega com 12 dígitos", () => expect(numeroComNove("559992054598")).toBe("5599992054598"));
+  it("não mexe em número que já tem o 9, em fixo nem em outro país", () => {
+    expect(numeroComNove("5599992054598")).toBe("5599992054598");
+    expect(numeroComNove("558632211234")).toBe("558632211234");
+    expect(numeroComNove("14155550123")).toBe("14155550123");
   });
 });

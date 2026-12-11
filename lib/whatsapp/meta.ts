@@ -72,9 +72,38 @@ export function lerMensagens(payload: unknown): MensagemRecebida[] {
   return saida;
 }
 
-function destino(r: Remetente) {
+/**
+ * Celular do Brasil chega no webhook sem o 9 (55 + DDD + 8 dígitos). A lista de números de teste
+ * da Meta guarda com o 9, e enviar sem ele dá o erro 131030. Aqui o 9 é colocado de volta.
+ */
+export function numeroComNove(numero: string): string {
+  const m = numero.match(/^55(\d{2})([6-9]\d{7})$/);
+  return m ? `55${m[1]}9${m[2]}` : numero;
+}
+
+function destinos(r: Remetente): Obj[] {
   // "to" (número) tem preferência; sem número, a Meta aceita "recipient" com o BSUID
-  return r.numero ? { to: r.numero } : { recipient: r.userId };
+  if (!r.numero) return [{ recipient: r.userId }];
+  const comNove = numeroComNove(r.numero);
+  return comNove === r.numero ? [{ to: r.numero }] : [{ to: comNove }, { to: r.numero }];
+}
+
+class ErroEnvio extends Error {
+  constructor(public status: number, public corpo: string) {
+    super(`Meta recusou o envio (${status}): ${corpo.slice(0, 300)}`);
+  }
+}
+
+/** Envia para o primeiro formato do número; se a Meta disser que o número não está na lista (131030), tenta o outro. */
+async function enviar(para: Remetente, corpo: Obj) {
+  const opcoes = destinos(para);
+  for (let i = 0; i < opcoes.length; i++) {
+    try {
+      return await postar({ ...opcoes[i], ...corpo });
+    } catch (e) {
+      if (!(e instanceof ErroEnvio && e.corpo.includes("131030") && i < opcoes.length - 1)) throw e;
+    }
+  }
 }
 
 async function postar(corpo: Obj) {
@@ -87,18 +116,17 @@ async function postar(corpo: Obj) {
     body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...corpo }),
     signal: AbortSignal.timeout(15_000),
   });
-  if (!r.ok) throw new Error(`Meta recusou o envio (${r.status}): ${(await r.text()).slice(0, 300)}`);
+  if (!r.ok) throw new ErroEnvio(r.status, await r.text());
 }
 
 /** WhatsApp aceita até 4096 caracteres por mensagem de texto. */
 export function enviarTexto(para: Remetente, texto: string) {
-  return postar({ ...destino(para), type: "text", text: { preview_url: false, body: texto.slice(0, 4000) } });
+  return enviar(para, { type: "text", text: { preview_url: false, body: texto.slice(0, 4000) } });
 }
 
 /** Até 3 botões de resposta (título com no máximo 20 caracteres). */
 export function enviarBotoes(para: Remetente, texto: string, botoes: { id: string; titulo: string }[]) {
-  return postar({
-    ...destino(para),
+  return enviar(para, {
     type: "interactive",
     interactive: {
       type: "button",
