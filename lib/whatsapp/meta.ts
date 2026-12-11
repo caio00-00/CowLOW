@@ -102,6 +102,7 @@ async function enviar(para: Remetente, corpo: Obj) {
       return await postar({ ...opcoes[i], ...corpo });
     } catch (e) {
       if (!(e instanceof ErroEnvio && e.corpo.includes("131030") && i < opcoes.length - 1)) throw e;
+      console.warn(`[whatsapp] 131030 para ${mascarar((opcoes[i].to as string) ?? null)}; tentando o outro formato do número`);
     }
   }
 }
@@ -117,6 +118,8 @@ async function postar(corpo: Obj) {
     signal: AbortSignal.timeout(15_000),
   });
   if (!r.ok) throw new ErroEnvio(r.status, await r.text());
+  const destinoLog = (corpo.to as string | undefined) ?? (corpo.recipient as string | undefined) ?? null;
+  console.log(`[whatsapp] resposta enviada para ${mascarar(destinoLog)}`);
 }
 
 /** WhatsApp aceita até 4096 caracteres por mensagem de texto. */
@@ -150,4 +153,24 @@ export async function baixarMidia(id: string): Promise<{ mime: string; base64: s
   const bytes = Buffer.from(await arq.arrayBuffer());
   if (bytes.length > 15 * 1024 * 1024) throw new Error("Áudio grande demais.");
   return { mime: (mime_type ?? "audio/ogg").split(";")[0].trim(), base64: bytes.toString("base64") };
+}
+
+/** Esconde o meio do número nos logs: 5586•••••4598 */
+export const mascarar = (v: string | null) => (v ? (v.length > 6 ? `${v.slice(0, 4)}•••${v.slice(-4)}` : "•••") : "-");
+
+/** Uma linha para o log: mensagens (tipo e remetente) e status de entrega (com o erro da Meta, se houver). */
+export function resumoPayload(payload: unknown): string {
+  const partes: string[] = [];
+  for (const entry of lista(obj(payload).entry))
+    for (const change of lista(obj(entry).changes)) {
+      const value = obj(obj(change).value);
+      for (const m of lista(value.messages).map(obj))
+        partes.push(`mensagem ${txt(m.type) ?? "?"} de ${mascarar(txt(m.from))}${m.from_user_id ? ` (${mascarar(txt(m.from_user_id))})` : ""}`);
+      for (const st of lista(value.statuses).map(obj)) {
+        const erro = lista(st.errors).map(obj)[0];
+        partes.push(`status ${txt(st.status) ?? "?"} para ${mascarar(txt(st.recipient_id))}${erro ? ` ERRO ${erro.code}: ${txt(erro.title) ?? txt(erro.message) ?? ""}` : ""}`);
+      }
+      if (!lista(value.messages).length && !lista(value.statuses).length) partes.push(`evento ${txt(obj(change).field) ?? "?"} sem mensagem`);
+    }
+  return partes.join("; ") || "payload vazio";
 }

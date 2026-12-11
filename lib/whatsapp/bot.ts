@@ -11,7 +11,7 @@ import { responderAssistente } from "../assistente";
 import { resumir, semanas } from "../calculos";
 import type { LancamentoInterpretado } from "../interpretar";
 import type { Lancamento } from "../tipos";
-import { baixarMidia, chaveRemetente, enviarBotoes, enviarTexto, type MensagemRecebida, type Remetente } from "./meta";
+import { baixarMidia, chaveRemetente, enviarBotoes, enviarTexto, mascarar, type MensagemRecebida, type Remetente } from "./meta";
 import { aplicarCorrecao, decidirIntencao, recalcularFaltando, textoCusto, textoEntendido, TEXTO_MENU } from "./intencao";
 
 const LIMITE_PERGUNTAS_DIA = 30;
@@ -54,19 +54,21 @@ async function contarUso(db: SupabaseClient, remetente: string, tipo: "codigo_er
 }
 
 export async function processarMensagem(m: MensagemRecebida): Promise<void> {
-  const db = dbAdmin();
-  // A Meta pode reenviar a mesma mensagem: grava o id e para se já existia
-  const { error: repetida } = await db.from("whatsapp_eventos").insert({ id: m.id });
-  if (repetida) {
-    if (repetida.code !== "23505") console.error("whatsapp_eventos", repetida.message);
-    return;
-  }
-  const c: Contexto = { db, para: m.remetente, prefixo: "" };
+  const c: Contexto = { db: null as unknown as SupabaseClient, para: m.remetente, prefixo: "" };
   try {
+    c.db = dbAdmin();
+    // A Meta pode reenviar a mesma mensagem: grava o id e para se já existia
+    const { error: repetida } = await c.db.from("whatsapp_eventos").insert({ id: m.id });
+    if (repetida) {
+      if (repetida.code === "23505") console.log(`[whatsapp] mensagem ${m.id.slice(-8)} repetida, ignorada`);
+      // tabela faltando ou outro erro do banco: avisa no log e segue (melhor responder do que ficar mudo)
+      else console.error(`[whatsapp] não gravei o id da mensagem (${repetida.code}): ${repetida.message}. Rodou supabase/whatsapp.sql?`);
+      if (repetida.code === "23505") return;
+    }
     await tratar(c, m);
   } catch (e) {
-    console.error("Bot do WhatsApp falhou", e);
-    await enviarTexto(m.remetente, "Tive um problema aqui e não consegui responder. Tente de novo em instantes.").catch(() => {});
+    console.error("[whatsapp] Bot do WhatsApp falhou", e);
+    await enviarTexto(m.remetente, "Tive um problema aqui e não consegui responder. Tente de novo em instantes.").catch((e2) => console.error("[whatsapp] nem o aviso de erro foi enviado", e2));
   }
 }
 
@@ -78,6 +80,8 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
   let { data: usuario } = await db.from("usuarios").select("id,nome").eq("whatsapp_id", chave).maybeSingle();
   if (!usuario && m.remetente.numero && m.remetente.numero !== chave)
     ({ data: usuario } = await db.from("usuarios").select("id,nome").eq("whatsapp_id", m.remetente.numero).maybeSingle());
+
+  console.log(`[whatsapp] ${m.tipo} de ${mascarar(m.remetente.numero)}: ${usuario ? "conta conectada" : "número sem conta"}`);
 
   // ---------- o que disse ----------
   let texto = m.texto ?? "";
@@ -130,6 +134,7 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
   const { data: pend } = await db.from("whatsapp_pendentes").select("lancamento").eq("usuario_id", usuario.id).maybeSingle();
   const pendente = (pend?.lancamento ?? null) as LancamentoInterpretado | null;
   const intencao = decidirIntencao(texto, { temPendente: Boolean(pendente), faltaValor: pendente?.faltando.includes("valor"), hoje: agora });
+  console.log(`[whatsapp] intenção: ${intencao.tipo}${prop ? "" : " (sem propriedade)"}`);
 
   const semPropriedade = () => responder(c, "Antes, cadastre sua propriedade no app (leva 1 minuto). Depois é só mandar os áudios aqui.");
 
