@@ -15,6 +15,7 @@ import { PERGUNTAS_TRIAGEM } from "@/lib/perguntas";
 import { sb } from "@/lib/supabase";
 import { enviarFoto, urlsAssinadas } from "@/lib/fotos";
 import type { Triagem } from "@/lib/tipos";
+import { analiseFotoAtiva } from "@/lib/recursos";
 
 type Passo = "lista" | "fotos" | "perguntas" | "analisando" | "resultado";
 const NOMES_PASSO = ["Fotos", "Perguntas", "Análise", "Resultado"];
@@ -112,11 +113,13 @@ export default function PastoDetalhe() {
           ) : (
             <Aviso tipo="alerta">A triagem por foto precisa de internet para a análise. Tire as fotos agora e faça a triagem quando tiver sinal.</Aviso>
           )}
-          <Link href="/produtor/foto" className="cartao entrada flex items-center gap-3 p-4 transition active:scale-[0.98]">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-terra-100 text-terra-700"><ScanSearch className="h-6 w-6" /></span>
-            <span className="flex-1 text-base"><b>Foto de outra coisa?</b> Vaca, úbere, ferida, carrapato, cocho ou silagem.</span>
-            <ArrowRight className="h-5 w-5 text-mata-900/40" />
-          </Link>
+          {analiseFotoAtiva() && (
+            <Link href="/produtor/foto" className="cartao entrada flex items-center gap-3 p-4 transition active:scale-[0.98]">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-terra-100 text-terra-700"><ScanSearch className="h-6 w-6" /></span>
+              <span className="flex-1 text-base"><b>Foto de outra coisa?</b> Vaca, úbere, ferida, carrapato, cocho ou silagem.</span>
+              <ArrowRight className="h-5 w-5 text-mata-900/40" />
+            </Link>
+          )}
           <h2 className="subtitulo pt-1">Triagens anteriores</h2>
           {triagens.length === 0 && <Vazio icone={ScanSearch} titulo="Nenhuma triagem ainda" texto="Faça a primeira para ver como está este pasto." />}
           <div className="space-y-3">

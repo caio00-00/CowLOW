@@ -9,7 +9,6 @@ const PAGINAS = [
   "/produtor",
   "/produtor/registrar",
   "/produtor/pastos",
-  "/produtor/foto",
   "/produtor/assistente",
   "/produtor/propriedade",
   "/admin",

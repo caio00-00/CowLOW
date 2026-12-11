@@ -9,6 +9,7 @@ import { useSessao } from "@/components/Sessao";
 import Link from "next/link";
 import { Aviso, Guarda, Selo, TopoEquipe, Vazio, cascata, dataBR } from "@/components/ui";
 import { sb } from "@/lib/supabase";
+import { analiseFotoAtiva } from "@/lib/recursos";
 import type { MensagemChat, Papel, Usuario } from "@/lib/tipos";
 
 type Aba = "conversas" | "usuarios" | "uso";
@@ -149,7 +150,7 @@ function Uso() {
   const itens: [string, string, LucideIcon][] = [
     ["produtores", "Produtores", UsersRound], ["propriedades", "Propriedades", House],
     ["lancamentos", "Registros (total)", ClipboardList], ["voz", "Registros por voz, WhatsApp ou Telegram", Mic], ["lancSemana", "Registros nos últimos 7 dias", CalendarClock],
-    ["triagens", "Triagens do pasto", ScanSearch], ["analises", "Análises por foto", Camera],
+    ["triagens", "Triagens do pasto", ScanSearch], ...(analiseFotoAtiva() ? [["analises", "Análises por foto", Camera] as [string, string, LucideIcon]] : []),
     ["conversas", "Conversas com o assistente", MessagesSquare],
   ];
   return (

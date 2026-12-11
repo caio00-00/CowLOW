@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ErroHttp, respostaErro, usuarioDaRequisicao } from "@/lib/servidor";
 import { analisarFotos, type Imagem } from "@/lib/analise-ia";
 import { traduzirErro } from "@/lib/erros";
+import { analiseFotoAtiva } from "@/lib/recursos";
 import { TIPOS_FOTO, type AnaliseFoto, type TipoFoto } from "@/lib/tipos";
 
 export const maxDuration = 120;
@@ -15,6 +16,8 @@ const Corpo = z.object({
 /** Análise por foto de qualquer situação (vaca, úbere, ferida, carrapato, cocho, silagem, fezes, pasto). */
 export async function POST(req: Request) {
   try {
+    // desligada por enquanto (lib/recursos.ts)
+    if (!analiseFotoAtiva()) throw new ErroHttp(404, "A análise por foto está desligada por enquanto.");
     const { db, user } = await usuarioDaRequisicao(req);
     const corpo = Corpo.safeParse(await req.json());
     if (!corpo.success) throw new ErroHttp(400, "Envie de 1 a 3 fotos.");

@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { analiseFotoAtiva } from "@/lib/recursos";
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowRight, Bandage, Beef, Bug, Camera, ChevronDown, Droplets, ImagePlus, Milk, MessageCircle, RotateCcw, ScanSearch,
@@ -32,7 +34,15 @@ const OPCOES: { v: Escolha; r: string; icone: LucideIcon }[] = [
 const ICONE_TIPO = Object.fromEntries(OPCOES.map((o) => [o.v, o.icone])) as Record<Escolha, LucideIcon>;
 const NOME_ORIGEM = { app: "App", whatsapp: "WhatsApp", telegram: "Telegram" };
 
-export default function AnalisarFoto() {
+/** Análise por foto desligada por enquanto (lib/recursos.ts): a página volta para o início. */
+export default function PaginaFoto() {
+  const router = useRouter();
+  const ativa = analiseFotoAtiva();
+  useEffect(() => { if (!ativa) router.replace("/produtor"); }, [ativa, router]);
+  return ativa ? <AnalisarFoto /> : null;
+}
+
+function AnalisarFoto() {
   const { sessao, propriedade, online } = useSessao();
   const [passo, setPasso] = useState<Passo>("inicio");
   const [tipo, setTipo] = useState<Escolha>("auto");

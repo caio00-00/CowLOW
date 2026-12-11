@@ -9,6 +9,7 @@ import { Aviso, Selo, cascata } from "@/components/ui";
 import { ICONE_CATEGORIA } from "@/components/icones";
 import { doMes, numero, porAnimal, reais, resumir, semanas } from "@/lib/calculos";
 import { NOME_CATEGORIA, type Categoria } from "@/lib/tipos";
+import { analiseFotoAtiva } from "@/lib/recursos";
 
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
@@ -201,10 +202,12 @@ export default function Inicio() {
         Falar um registro
       </Link>
 
-      <Link href="/produtor/foto" className="botao-escuro entrada min-h-[4.5rem] w-full text-xl" style={cascata(5)}>
-        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15"><Camera className="h-6 w-6" /></span>
-        Analisar uma foto
-      </Link>
+      {analiseFotoAtiva() && (
+        <Link href="/produtor/foto" className="botao-escuro entrada min-h-[4.5rem] w-full text-xl" style={cascata(5)}>
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15"><Camera className="h-6 w-6" /></span>
+          Analisar uma foto
+        </Link>
+      )}
 
       {r.gastos > 0 && (
         <section className="cartao entrada" style={cascata(6)}>

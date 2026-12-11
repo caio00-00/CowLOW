@@ -5,6 +5,7 @@
 import { interpretarFrase, normalizarNumeros, semAcento, type LancamentoInterpretado } from "../interpretar";
 import type { Resumo, Semana } from "../calculos";
 import { NOME_CATEGORIA } from "../tipos";
+import { analiseFotoAtiva } from "../recursos";
 
 export type Intencao =
   | { tipo: "menu" }
@@ -134,12 +135,16 @@ export function textoCusto(r: Resumo, nomeMes: string, semanasRecentes: Semana[]
   return linhas.join("\n");
 }
 
-export const TEXTO_MENU =
-  "Sou o LacZap. Pode mandar *áudio* ou texto:\n" +
-  "- \"Tirei 172 litros hoje\"\n" +
-  "- \"Comprei 10 sacos de ração por 600 reais\"\n" +
-  "- \"Vendi 2.400 litros por 5.880 reais\"\n" +
-  "- \"Quanto tá custando meu litro?\"\n" +
-  "- Qualquer dúvida sobre pasto, ração e custos\n" +
-  "- 📷 *Foto* de vaca, úbere, ferida, carrapato, cocho, silagem ou pasto: eu digo o que pode ser e o que fazer\n\n" +
-  "Eu sempre mostro o que entendi antes de salvar. Comandos: CUSTO, MENU, SAIR.";
+/** Texto do MENU do bot. A linha da foto só aparece com a análise por foto ligada (lib/recursos.ts). */
+export function textoMenu(): string {
+  return (
+    "Sou o LacZap. Pode mandar *áudio* ou texto:\n" +
+    "- \"Tirei 172 litros hoje\"\n" +
+    "- \"Comprei 10 sacos de ração por 600 reais\"\n" +
+    "- \"Vendi 2.400 litros por 5.880 reais\"\n" +
+    "- \"Quanto tá custando meu litro?\"\n" +
+    "- Qualquer dúvida sobre pasto, ração e custos\n" +
+    (analiseFotoAtiva() ? "- 📷 *Foto* de vaca, úbere, ferida, carrapato, cocho, silagem ou pasto: eu digo o que pode ser e o que fazer\n" : "") +
+    "\nEu sempre mostro o que entendi antes de salvar. Comandos: CUSTO, MENU, SAIR."
+  );
+}

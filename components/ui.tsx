@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useSessao } from "./Sessao";
 import type { Papel } from "@/lib/tipos";
+import { analiseFotoAtiva } from "@/lib/recursos";
 
 /* ---------- Marca ---------- */
 
@@ -88,7 +89,10 @@ const ABAS: { href: string; rotulo: string; icone: LucideIcon | "mic" }[] = [
   { href: "/produtor", rotulo: "Início", icone: House },
   { href: "/produtor/pastos", rotulo: "Pasto", icone: Sprout },
   { href: "/produtor/registrar", rotulo: "Registrar", icone: "mic" },
-  { href: "/produtor/foto", rotulo: "Foto", icone: Camera },
+  // análise por foto desligada por enquanto (lib/recursos.ts): a aba volta a ser "Foto" quando ligar
+  analiseFotoAtiva()
+    ? { href: "/produtor/foto", rotulo: "Foto", icone: Camera }
+    : { href: "/produtor/propriedade", rotulo: "Conta", icone: Settings },
   { href: "/produtor/assistente", rotulo: "Assistente", icone: MessagesSquare },
 ];
 
@@ -100,7 +104,7 @@ export function TopoProdutor() {
     <header className="sticky top-0 z-30 border-b border-mata-900/5 bg-creme-100/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-xl items-center justify-between px-4">
         <Link href="/produtor" aria-label="Início">
-          <Logo className="h-9" />
+          <Logo className="h-11" />
         </Link>
         <Link
           href="/produtor/propriedade"
@@ -164,7 +168,7 @@ export function TopoEquipe({ papel, aoSair, extra }: { papel: string; aoSair: ()
     <header className="sticky top-0 z-30 border-b border-mata-900/5 bg-creme-100/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
         <div className="flex items-center gap-3">
-          <Logo className="h-8" />
+          <Logo className="h-10" />
           <span className="etiqueta hidden bg-mata-900 text-white sm:inline-flex">{papel}</span>
         </div>
         <div className="flex items-center gap-2">

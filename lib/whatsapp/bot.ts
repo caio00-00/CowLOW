@@ -16,7 +16,8 @@ import { resumir, semanas } from "../calculos";
 import type { LancamentoInterpretado } from "../interpretar";
 import type { Lancamento, ResultadoTriagem } from "../tipos";
 import { baixarMidia, chaveRemetente, enviarBotoes, enviarTexto, mascarar, type MensagemRecebida, type Remetente } from "./meta";
-import { aplicarCorrecao, decidirIntencao, recalcularFaltando, textoCusto, textoEntendido, TEXTO_MENU } from "./intencao";
+import { aplicarCorrecao, decidirIntencao, recalcularFaltando, textoCusto, textoEntendido, textoMenu } from "./intencao";
+import { analiseFotoAtiva } from "../recursos";
 
 const LIMITE_PERGUNTAS_DIA = 30;
 const LIMITE_CODIGOS_ERRADOS_HORA = 5;
@@ -129,9 +130,12 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
   let texto = m.texto ?? "";
   if (m.tipo === "imagem") {
     if (!usuario) return responder(c, `Olá! Para usar o LacZap, ${pedirConexao(c)}`);
+    // análise por foto desligada por enquanto (lib/recursos.ts)
+    if (!analiseFotoAtiva()) return responder(c, "Por enquanto eu não analiso fotos. Mande áudio ou texto, ou MENU para ver o que posso fazer.");
     return analisarFotoDoChat(c, m, usuario.id, chaveUso);
   }
-  if (m.tipo === "outro") return responder(c, "Por enquanto eu entendo texto, áudio e foto. Mande MENU para ver o que posso fazer.");
+  if (m.tipo === "outro")
+    return responder(c, `Por enquanto eu entendo texto${analiseFotoAtiva() ? ", áudio e foto" : " e áudio"}. Mande MENU para ver o que posso fazer.`);
   if (m.tipo === "audio") {
     if (!usuario) return responder(c, `Olá! Para usar o LacZap, ${pedirConexao(c)}`);
     if (!process.env.GEMINI_API_KEY || !m.audioId) return responder(c, "Ainda não consigo ouvir áudio. Escreva, por exemplo: tirei 172 litros hoje.");
@@ -169,7 +173,7 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
       return responder(c, error.code === "23505" ? `Este ${canal.oQue} já está conectado a outra conta. Mande SAIR por ela antes.` : "Não consegui conectar agora. Tente de novo.");
     }
     await db.from("whatsapp_codigos").delete().eq("usuario_id", cod.usuario_id);
-    return responderComBotoes(c, `Pronto, ${canal.oQue} conectado! ${TEXTO_MENU}`, BOTOES_MENU);
+    return responderComBotoes(c, `Pronto, ${canal.oQue} conectado! ${textoMenu()}`, BOTOES_MENU);
   }
 
   // ---------- número conectado ----------
@@ -192,7 +196,7 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
     case "codigo":
       return responder(c, `Este ${canal.oQue} já está conectado. Para trocar de conta, mande SAIR e depois o código novo.`);
     case "menu":
-      return responderComBotoes(c, `Olá${usuario.nome ? `, ${usuario.nome.split(" ")[0]}` : ""}! ${TEXTO_MENU}`, BOTOES_MENU);
+      return responderComBotoes(c, `Olá${usuario.nome ? `, ${usuario.nome.split(" ")[0]}` : ""}! ${textoMenu()}`, BOTOES_MENU);
     case "sair":
       await db.from("whatsapp_pendentes").delete().eq("usuario_id", usuario.id);
       await db.from("usuarios").update({ [canal.coluna]: null, [canal.colunaData]: null }).eq("id", usuario.id);

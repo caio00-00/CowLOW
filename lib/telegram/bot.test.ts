@@ -144,6 +144,7 @@ describe("roteiro da demo no Telegram", () => {
 
   it("foto com legenda → semáforo, o que fazer e o aviso de chamar o veterinário (só texto), fica no histórico", async () => {
     process.env.MODO_DEMO = "1";
+    process.env.NEXT_PUBLIC_ANALISE_FOTO = "1";
     tabelas.usuarios[0].telegram_id = "777";
     await processarTelegram(msg({ photo: [{ file_id: "P0" }, { file_id: "P1" }], caption: "o teto da Mimosa está inchado" }));
     expect(enviados[0]).toContain("Recebi a foto");
@@ -155,6 +156,14 @@ describe("roteiro da demo no Telegram", () => {
     expect(tabelas.analises_foto[0]).toMatchObject({ tipo: "ubere", origem: "telegram", descricao: "o teto da Mimosa está inchado" });
     expect((tabelas.analises_foto[0].foto_urls as string[])[0]).toMatch(/^u1\/analises\/.+-telegram\.jpg$/);
     delete process.env.MODO_DEMO;
+    delete process.env.NEXT_PUBLIC_ANALISE_FOTO;
+  });
+
+  it("com a análise por foto desligada, a foto não é analisada", async () => {
+    tabelas.usuarios[0].telegram_id = "777";
+    await processarTelegram(msg({ photo: [{ file_id: "P0" }] }));
+    expect(ultima()).toContain("não analiso fotos");
+    expect(tabelas.analises_foto ?? []).toHaveLength(0);
   });
 
   it("foto sem conta conectada pede o código", async () => {
