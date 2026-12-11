@@ -32,10 +32,10 @@ export async function usuarioDaRequisicao(req: Request): Promise<{ db: SupabaseC
   return { db, user: data.user, perfil: perfil as Usuario };
 }
 
-/** Cliente com a service role — só no servidor, só para apagar conta. */
+/** Cliente com a service role — só no servidor (apagar conta e bot de WhatsApp, sempre filtrando pelo usuário). */
 export function dbAdmin(): SupabaseClient {
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!chave) throw new ErroHttp(500, "Apagar a conta precisa da chave SUPABASE_SERVICE_ROLE_KEY cadastrada na Vercel (Supabase → Project Settings → API Keys → secret/service_role).");
+  if (!chave) throw new ErroHttp(500, "Esta função precisa da chave SUPABASE_SERVICE_ROLE_KEY cadastrada na Vercel (Supabase → Project Settings → API Keys → secret/service_role).");
   return createClient(URL_SB, chave, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 

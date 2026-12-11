@@ -81,3 +81,21 @@ export async function chamarGeminiJSON(opts: {
     throw new ErroGemini(502, `formato inválido (${fim || "?"})`);
   }
 }
+
+/**
+ * Transcreve um áudio curto (nota de voz do WhatsApp, ogg/opus) para texto em português.
+ * A Claude API não recebe áudio; por isso a transcrição é sempre do Gemini, mesmo com IA_PROVEDOR=claude.
+ */
+export async function transcreverAudio(audio: { mime: string; base64: string }): Promise<string> {
+  if (!process.env.GEMINI_API_KEY) throw new ErroGemini(401, "GEMINI_API_KEY não configurada");
+  const resp = await postar({
+    systemInstruction: {
+      parts: [{ text: "Você transcreve notas de voz de produtores rurais do Brasil. Devolva só o que a pessoa falou, em português, sem comentários. Escreva números com algarismos (ex.: 172 litros, 600 reais). Se não houver fala, devolva vazio." }],
+    },
+    contents: [{ role: "user", parts: [{ inlineData: { mimeType: audio.mime, data: audio.base64 } }, { text: "Transcreva este áudio." }] }],
+    generationConfig: { temperature: 0 },
+  });
+  if (!resp.ok) throw new ErroGemini(resp.status, (await resp.text()).slice(0, 500));
+  const dados = (await resp.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  return (dados.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("").trim().replace(/^["“]|["”]$/g, "");
+}

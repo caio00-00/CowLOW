@@ -137,8 +137,9 @@ export default function Entrar() {
                 <ShieldCheck className="mr-1 inline h-4 w-4 text-pasto-700" aria-hidden />
                 Autorizo o CowLOW a usar meu nome, telefone, a localização e as fotos da propriedade para calcular custos,
                 fazer a triagem do pasto e chamar um técnico. As fotos ficam guardadas de forma privada. Textos e fotos
-                enviados ao assistente são processados por um serviço de inteligência artificial (Anthropic) conforme os
-                termos dele. Não envie CPF nem documentos. Posso apagar minha conta e meus dados quando quiser.
+                enviados ao assistente são processados por serviços de inteligência artificial (Anthropic e Google) conforme os
+                termos deles. Se eu conectar o WhatsApp, minhas mensagens e áudios para o CowLOW passam pela Meta e ficam
+                guardados na minha conta. Não envie CPF nem documentos. Posso apagar minha conta e meus dados quando quiser.
               </span>
             </label>
           )}

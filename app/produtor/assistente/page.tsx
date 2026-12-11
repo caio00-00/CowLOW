@@ -3,7 +3,7 @@ import { postarApi } from "@/lib/api";
 import Link from "next/link";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { MessageCirclePlus, Mic, SendHorizontal, Sparkles, Square, UserRoundCheck } from "lucide-react";
+import { MessageCircle, MessageCirclePlus, Mic, SendHorizontal, Sparkles, Square, UserRoundCheck } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
 import { Aviso, Cabecalho, Carregando, Simbolo, cascata } from "@/components/ui";
 import { sb } from "@/lib/supabase";
@@ -12,6 +12,7 @@ import { ATALHOS_ASSISTENTE } from "@/lib/perguntas";
 import type { MensagemChat } from "@/lib/tipos";
 
 const CHAVE = "cowlow:conversa";
+const NOVA = "nova";
 
 function Chat() {
   const params = useSearchParams();
@@ -26,8 +27,12 @@ function Chat() {
 
   useEffect(() => {
     const id = localStorage.getItem(CHAVE);
-    if (!id || !navigator.onLine) return;
-    sb().from("conversas").select("id,mensagens").eq("id", id).maybeSingle().then(({ data }) => {
+    if (id === NOVA || !navigator.onLine || !sessao) return;
+    // sem conversa guardada: abre a mais recente (pode ter vindo do WhatsApp)
+    const consulta = id
+      ? sb().from("conversas").select("id,mensagens").eq("id", id).maybeSingle()
+      : sb().from("conversas").select("id,mensagens").eq("usuario_id", sessao.user.id).order("atualizado_em", { ascending: false }).limit(1).maybeSingle();
+    consulta.then(({ data }) => {
       if (data) {
         setConversaId(data.id);
         setMsgs((data.mensagens as MensagemChat[]) ?? []);
@@ -65,7 +70,7 @@ function Chat() {
   const voz = useVoz((t) => void enviar(t));
 
   function novaConversa() {
-    localStorage.removeItem(CHAVE);
+    localStorage.setItem(CHAVE, NOVA);
     setConversaId(null);
     setMsgs([]);
   }
@@ -104,6 +109,11 @@ function Chat() {
             <div key={i} className={`flex animate-subir items-end gap-2 ${eu ? "justify-end" : "justify-start"}`}>
               {!eu && <span className="mb-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white ring-1 ring-mata-900/5"><Simbolo className="h-6" /></span>}
               <div className={`max-w-[85%] rounded-3xl px-4 py-3 leading-relaxed whitespace-pre-wrap ${eu ? "rounded-br-lg bg-mata-900 text-white" : "rounded-bl-lg bg-white shadow-sm ring-1 ring-mata-900/5"}`}>
+                {m.canal === "whatsapp" && (
+                  <span className={`mb-1 flex items-center gap-1 text-xs font-bold ${eu ? "text-white/60" : "text-pasto-700"}`}>
+                    <MessageCircle className="h-3.5 w-3.5" /> pelo WhatsApp
+                  </span>
+                )}
                 {m.texto}
                 {m.tecnico && (
                   <Link href="/produtor/tecnico" className="mt-3 flex items-center justify-center gap-2 rounded-2xl bg-terra-100 px-3 py-2.5 font-bold text-terra-700 transition active:scale-95">

@@ -1,0 +1,222 @@
+import "server-only";
+/**
+ * Lógica do bot de WhatsApp. Chamada pelo webhook (app/api/whatsapp) depois de responder 200 à Meta.
+ * Sem login no WhatsApp: usa a service role e SEMPRE filtra pelo usuário ligado ao número.
+ */
+import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { dbAdmin } from "../servidor";
+import { transcreverAudio } from "../gemini";
+import { responderAssistente } from "../assistente";
+import { resumir, semanas } from "../calculos";
+import type { LancamentoInterpretado } from "../interpretar";
+import type { Lancamento } from "../tipos";
+import { baixarMidia, chaveRemetente, enviarBotoes, enviarTexto, type MensagemRecebida, type Remetente } from "./meta";
+import { aplicarCorrecao, decidirIntencao, recalcularFaltando, textoCusto, textoEntendido, TEXTO_MENU } from "./intencao";
+
+const LIMITE_PERGUNTAS_DIA = 30;
+const LIMITE_CODIGOS_ERRADOS_HORA = 5;
+const BOTOES_CONFIRMAR = [
+  { id: "sim", titulo: "Sim, salvar" },
+  { id: "nao", titulo: "Não" },
+];
+const BOTOES_MENU = [
+  { id: "custo", titulo: "Ver custo" },
+  { id: "tecnico", titulo: "Pedir técnico" },
+];
+
+/** Agora no horário de Brasília/Teresina (UTC-3), como Date "local" — o servidor da Vercel roda em UTC. */
+export function agoraBrasil(base = new Date()): Date {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: "America/Fortaleza", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(base)
+      .map((x) => [x.type, x.value]),
+  );
+  return new Date(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
+}
+const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+
+interface Contexto {
+  db: SupabaseClient;
+  para: Remetente;
+  /** "Ouvi: ..." quando veio de áudio, para o produtor conferir a transcrição */
+  prefixo: string;
+}
+
+const responder = (c: Contexto, texto: string) => enviarTexto(c.para, c.prefixo + texto);
+const responderComBotoes = (c: Contexto, texto: string, botoes: { id: string; titulo: string }[]) => enviarBotoes(c.para, c.prefixo + texto, botoes);
+
+async function contarUso(db: SupabaseClient, remetente: string, tipo: "codigo_errado" | "pergunta", desdeMs: number) {
+  const { count } = await db.from("whatsapp_uso").select("id", { count: "exact", head: true })
+    .eq("remetente", remetente).eq("tipo", tipo).gte("em", new Date(Date.now() - desdeMs).toISOString());
+  return count ?? 0;
+}
+
+export async function processarMensagem(m: MensagemRecebida): Promise<void> {
+  const db = dbAdmin();
+  // A Meta pode reenviar a mesma mensagem: grava o id e para se já existia
+  const { error: repetida } = await db.from("whatsapp_eventos").insert({ id: m.id });
+  if (repetida) {
+    if (repetida.code !== "23505") console.error("whatsapp_eventos", repetida.message);
+    return;
+  }
+  const c: Contexto = { db, para: m.remetente, prefixo: "" };
+  try {
+    await tratar(c, m);
+  } catch (e) {
+    console.error("Bot do WhatsApp falhou", e);
+    await enviarTexto(m.remetente, "Tive um problema aqui e não consegui responder. Tente de novo em instantes.").catch(() => {});
+  }
+}
+
+async function tratar(c: Contexto, m: MensagemRecebida) {
+  const { db } = c;
+  const chave = chaveRemetente(m.remetente);
+
+  // ---------- quem é ----------
+  let { data: usuario } = await db.from("usuarios").select("id,nome").eq("whatsapp_id", chave).maybeSingle();
+  if (!usuario && m.remetente.numero && m.remetente.numero !== chave)
+    ({ data: usuario } = await db.from("usuarios").select("id,nome").eq("whatsapp_id", m.remetente.numero).maybeSingle());
+
+  // ---------- o que disse ----------
+  let texto = m.texto ?? "";
+  if (m.tipo === "imagem")
+    return responder(c, usuario
+      ? "Recebi a foto. A análise do pasto é feita no app, na aba *Pasto*, com 2 a 4 fotos e umas perguntas rápidas. Assim eu consigo dizer com mais segurança o que pode estar acontecendo."
+      : "Olá! Para usar o CowLOW, conecte este número no app primeiro: em *Propriedade e conta*, toque em *Conectar WhatsApp* e mande aqui o código de 6 números.");
+  if (m.tipo === "outro") return responder(c, "Por enquanto eu entendo texto e áudio. Mande MENU para ver o que posso fazer.");
+  if (m.tipo === "audio") {
+    if (!usuario) return responder(c, "Olá! Para usar o CowLOW, conecte este número no app: em *Propriedade e conta*, toque em *Conectar WhatsApp* e mande aqui o código de 6 números.");
+    if (!process.env.GEMINI_API_KEY || !m.audioId) return responder(c, "Ainda não consigo ouvir áudio. Escreva, por exemplo: tirei 172 litros hoje.");
+    try {
+      texto = await transcreverAudio(await baixarMidia(m.audioId));
+    } catch (e) {
+      console.error("Transcrição falhou", e);
+      return responder(c, "Não consegui ouvir esse áudio. Pode mandar de novo, ou escrever?");
+    }
+    if (!texto) return responder(c, "Não ouvi nenhuma fala nesse áudio. Pode mandar de novo?");
+    c.prefixo = `Ouvi: "${texto}"\n\n`;
+  }
+  if (m.tipo === "botao" && m.botaoId) texto = { sim: "sim", nao: "não", custo: "custo", tecnico: "técnico", menu: "menu" }[m.botaoId] ?? texto;
+  texto = texto.slice(0, 1000);
+
+  const agora = agoraBrasil();
+  const hoje = isoLocal(agora);
+
+  // ---------- número ainda não conectado ----------
+  if (!usuario) {
+    const intencao = decidirIntencao(texto, { temPendente: false, hoje: agora });
+    if (intencao.tipo !== "codigo")
+      return responder(c, "Olá! Eu sou o CowLOW. Para começar, abra o app, vá em *Propriedade e conta*, toque em *Conectar WhatsApp* e mande aqui o código de 6 números.");
+    if ((await contarUso(db, chave, "codigo_errado", 3600_000)) >= LIMITE_CODIGOS_ERRADOS_HORA)
+      return responder(c, "Muitos códigos errados. Espere uma hora e gere um código novo no app.");
+    const { data: cod } = await db.from("whatsapp_codigos").select("usuario_id").eq("codigo", intencao.codigo).gt("expira_em", new Date().toISOString()).maybeSingle();
+    if (!cod) {
+      await db.from("whatsapp_uso").insert({ remetente: chave, tipo: "codigo_errado" });
+      return responder(c, "Esse código não vale ou já venceu (ele dura 15 minutos). Gere outro no app e mande de novo.");
+    }
+    const { error } = await db.from("usuarios").update({ whatsapp_id: chave, whatsapp_vinculado_em: new Date().toISOString() }).eq("id", cod.usuario_id);
+    if (error) {
+      console.error("Vincular WhatsApp", error.message);
+      return responder(c, error.code === "23505" ? "Este número já está conectado a outra conta. Mande SAIR por ela antes." : "Não consegui conectar agora. Tente de novo.");
+    }
+    await db.from("whatsapp_codigos").delete().eq("usuario_id", cod.usuario_id);
+    return responderComBotoes(c, `Pronto, número conectado! ${TEXTO_MENU}`, BOTOES_MENU);
+  }
+
+  // ---------- número conectado ----------
+  const { data: prop } = await db.from("propriedades").select("id,preco_leite_referencia").eq("produtor_id", usuario.id).order("criado_em").limit(1).maybeSingle();
+  const { data: pend } = await db.from("whatsapp_pendentes").select("lancamento").eq("usuario_id", usuario.id).maybeSingle();
+  const pendente = (pend?.lancamento ?? null) as LancamentoInterpretado | null;
+  const intencao = decidirIntencao(texto, { temPendente: Boolean(pendente), faltaValor: pendente?.faltando.includes("valor"), hoje: agora });
+
+  const semPropriedade = () => responder(c, "Antes, cadastre sua propriedade no app (leva 1 minuto). Depois é só mandar os áudios aqui.");
+
+  const mostrarPendente = async (l: LancamentoInterpretado) => {
+    await db.from("whatsapp_pendentes").upsert({ usuario_id: usuario.id, lancamento: l, criado_em: new Date().toISOString() });
+    if (l.faltando.includes("valor"))
+      return responder(c, `${textoEntendido(l, hoje)}\n\nQuanto foi, em reais? Pode falar só o valor, por exemplo "600 reais".`);
+    return responderComBotoes(c, `Entendi assim:\n${textoEntendido(l, hoje)}\n\nPosso salvar? Responda com o botão ou fale "sim".`, BOTOES_CONFIRMAR);
+  };
+
+  switch (intencao.tipo) {
+    case "codigo":
+      return responder(c, "Este número já está conectado. Para trocar de conta, mande SAIR e depois o código novo.");
+    case "menu":
+      return responderComBotoes(c, `Olá${usuario.nome ? `, ${usuario.nome.split(" ")[0]}` : ""}! ${TEXTO_MENU}`, BOTOES_MENU);
+    case "sair":
+      await db.from("whatsapp_pendentes").delete().eq("usuario_id", usuario.id);
+      await db.from("usuarios").update({ whatsapp_id: null, whatsapp_vinculado_em: null }).eq("id", usuario.id);
+      return responder(c, "Número desconectado. Seus dados continuam no app. Para voltar, gere um código novo em Propriedade e conta.");
+    case "custo": {
+      if (!prop) return semPropriedade();
+      const inicioMes = `${hoje.slice(0, 7)}-01`;
+      const oito = new Date(agora);
+      oito.setDate(oito.getDate() - 56);
+      const desde = isoLocal(oito) < inicioMes ? isoLocal(oito) : inicioMes;
+      const { data } = await db.from("lancamentos").select("tipo,categoria,valor,litros,data").eq("propriedade_id", prop.id).gte("data", desde);
+      const ls = (data ?? []).map((l) => ({ ...l, valor: l.valor === null ? null : Number(l.valor), litros: l.litros === null ? null : Number(l.litros) })) as Lancamento[];
+      const ref = prop.preco_leite_referencia ? Number(prop.preco_leite_referencia) : null;
+      let mes = ls.filter((l) => l.data >= inicioMes);
+      let nomeMes = MESES[agora.getMonth()];
+      // começo de mês sem leite ainda: mostra o mês anterior
+      if (!mes.some((l) => l.tipo === "leite") && agora.getDate() <= 7) {
+        const ant = new Date(agora.getFullYear(), agora.getMonth() - 1, 1);
+        const iniAnt = isoLocal(ant);
+        mes = ls.filter((l) => l.data >= iniAnt && l.data < inicioMes);
+        nomeMes = MESES[ant.getMonth()];
+      }
+      return responderComBotoes(c, textoCusto(resumir(mes, ref), nomeMes, semanas(ls, ref, hoje).slice(0, 4)), [{ id: "tecnico", titulo: "Pedir técnico" }, { id: "menu", titulo: "Menu" }]);
+    }
+    case "tecnico": {
+      if (!prop) return semPropriedade();
+      const { data: aberta } = await db.from("visitas").select("id,status").eq("propriedade_id", prop.id).in("status", ["solicitada", "agendada"]).limit(1).maybeSingle();
+      if (aberta) return responder(c, `Você já tem um pedido de técnico ${aberta.status === "agendada" ? "agendado" : "aguardando a equipe"}. Acompanhe na aba *Técnico* do app.`);
+      const { error } = await db.from("visitas").insert({ propriedade_id: prop.id, status: "solicitada", motivo: "Pedido pelo WhatsApp" });
+      if (error) throw error;
+      return responder(c, "Pedido de técnico feito. A equipe vai escolher o técnico e a data e você acompanha na aba *Técnico* do app. Se quiser, conte aqui o que está acontecendo.");
+    }
+    case "confirmar": {
+      if (!pendente || !prop) return prop ? responder(c, "Não tenho nenhum registro esperando confirmação.") : semPropriedade();
+      if (pendente.faltando.length) return mostrarPendente(pendente);
+      const { error } = await db.from("lancamentos").insert({
+        propriedade_id: prop.id,
+        tipo: pendente.tipo,
+        categoria: pendente.tipo === "gasto" ? pendente.categoria : null,
+        valor: pendente.valor,
+        litros: pendente.litros,
+        quantidade: pendente.quantidade,
+        unidade: pendente.unidade,
+        data: pendente.data,
+        origem: "whatsapp",
+        texto_original: (pendente as LancamentoInterpretado & { texto?: string }).texto ?? null,
+        sync_id: randomUUID(),
+      });
+      if (error) throw error;
+      await db.from("whatsapp_pendentes").delete().eq("usuario_id", usuario.id);
+      return responderComBotoes(c, "Salvo! Já aparece no app.", [{ id: "custo", titulo: "Ver custo" }]);
+    }
+    case "cancelar":
+      await db.from("whatsapp_pendentes").delete().eq("usuario_id", usuario.id);
+      return responder(c, "Certo, não salvei. Pode mandar de novo do jeito certo.");
+    case "corrigir":
+      if (!pendente) return responder(c, "Não tenho nenhum registro esperando confirmação.");
+      return mostrarPendente({ ...aplicarCorrecao(pendente, intencao.frase, agora), texto: (pendente as { texto?: string }).texto } as LancamentoInterpretado);
+    case "valor":
+      if (!pendente) return responder(c, "Não tenho nenhum registro esperando valor.");
+      return mostrarPendente(recalcularFaltando({ ...pendente, valor: intencao.valor }));
+    case "registro":
+      if (!prop) return semPropriedade();
+      return mostrarPendente({ ...intencao.lancamento, texto } as LancamentoInterpretado);
+    case "pergunta": {
+      if ((await contarUso(db, chave, "pergunta", 86_400_000)) >= LIMITE_PERGUNTAS_DIA)
+        return responder(c, "Hoje você já fez muitas perguntas. Amanhã eu respondo mais. Para registrar leite e gastos, pode continuar mandando.");
+      await db.from("whatsapp_uso").insert({ remetente: chave, tipo: "pergunta" });
+      const { data: ultima } = await db.from("conversas").select("id").eq("usuario_id", usuario.id).order("atualizado_em", { ascending: false }).limit(1).maybeSingle();
+      const r = await responderAssistente({ db, usuarioId: usuario.id, nome: usuario.nome, mensagem: intencao.texto, conversa_id: ultima?.id ?? null, canal: "whatsapp" });
+      if (r.sugerir_tecnico) return responderComBotoes(c, r.resposta, [{ id: "tecnico", titulo: "Pedir técnico" }]);
+      return responder(c, r.resposta);
+    }
+  }
+}

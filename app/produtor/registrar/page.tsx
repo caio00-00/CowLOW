@@ -1,7 +1,7 @@
 "use client";
 import { traduzirErro } from "@/lib/erros";
 import { useState } from "react";
-import { Check, Clock3, History, Keyboard, Mic, Plus, Sparkles, Square, Trash2, X } from "lucide-react";
+import { Check, Clock3, History, Keyboard, MessageCircle, Mic, Plus, Sparkles, Square, Trash2, X } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
 import { Aviso, Cabecalho, Selo, Vazio, cascata, dataBR } from "@/components/ui";
 import { ICONE_CATEGORIA, ICONE_TIPO } from "@/components/icones";
@@ -276,6 +276,7 @@ export default function Registrar() {
                   <p className="flex flex-wrap items-center gap-x-2 text-sm text-mata-900/55">
                     {dataBR(l.data)}
                     {l.origem === "voz" && <span className="inline-flex items-center gap-0.5"><Mic className="h-3.5 w-3.5" /> voz</span>}
+                    {l.origem === "whatsapp" && <span className="inline-flex items-center gap-0.5"><MessageCircle className="h-3.5 w-3.5" /> WhatsApp</span>}
                     {l.pendente && <span className="inline-flex items-center gap-0.5 font-semibold text-amber-700"><Clock3 className="h-3.5 w-3.5" /> aguardando envio</span>}
                   </p>
                 </div>

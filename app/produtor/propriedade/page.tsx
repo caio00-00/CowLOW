@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Beef, ChevronRight, House, LoaderCircle, LocateFixed, LogOut, MapPin, Plus, Sprout, Trash2, UserRound } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
+import { ConectarWhatsApp } from "@/components/ConectarWhatsApp";
 import { Aviso, Cabecalho, Selo, cascata } from "@/components/ui";
 import { cabecalhoAuth, sb } from "@/lib/supabase";
 import { baixarDados } from "@/lib/sync";
@@ -209,7 +210,9 @@ export default function PropriedadePage() {
             </button>
           </section>
 
-          <section className="entrada space-y-3" style={cascata(4)}>
+          <ConectarWhatsApp uid={uid} online={online} estilo={cascata(4)} />
+
+          <section className="entrada space-y-3" style={cascata(5)}>
             <button className="botao-escuro w-full" onClick={() => {
               if (pendentes > 0 && !confirm(`Há ${pendentes} registro(s) ainda não enviados. Se sair agora, eles serão perdidos. Sair mesmo assim?`)) return;
               void sair();

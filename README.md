@@ -57,6 +57,8 @@ npm test
 ```
 - `lib/interpretar.test.ts`: o critério de aceite da voz ("comprei 10 sacos de ração por 600 reais" → gasto, ração, R$ 600, 10 sacos), números por extenso, leite, venda, categorias.
 - `lib/calculos.test.ts`: custo por litro, custo de alimentação por litro, lucro e alerta semanal **conferidos à mão** (conta no comentário do teste).
+- `lib/whatsapp/whatsapp.test.ts`: assinatura da Meta, leitura do payload (texto, áudio, botão, só BSUID), intenções (código, comandos, custo falado, sim/não, correção, valor solto) e textos.
+- `lib/whatsapp/bot.test.ts`: conversa completa com banco em memória (conectar por código, áudio → "Ouvi" → correção → sim → salvo, gasto sem valor, mensagem repetida, técnico, assistente, SAIR).
 
 As regras de acesso (RLS) foram testadas num Postgres local simulando o Supabase: produtor não vê dados de outro, técnico só vê a propriedade das visitas dele, produtor só pode cancelar a visita, ninguém muda o próprio papel, upsert pelo `sync_id` não duplica e apagar a conta apaga tudo.
 
@@ -80,11 +82,55 @@ As regras de acesso (RLS) foram testadas num Postgres local simulando o Supabase
 | Dexie | IndexedDB offline | Apache-2.0 |
 | Zod | validação | MIT |
 | Anthropic SDK + Claude API (`claude-opus-5-5`) | triagem por foto e assistente | MIT (SDK) + termos comerciais Anthropic |
-| Google Gemini API (`gemini-2.5-flash`, opcional) | alternativa gratuita para testes do assistente e da triagem | termos Google AI Studio |
+| Google Gemini API (`gemini-2.5-flash`) | transcrição dos áudios do WhatsApp; alternativa gratuita para o assistente e a triagem | termos Google AI Studio |
+| WhatsApp Cloud API (Meta, Graph API) | bot de WhatsApp: receber texto e áudio, responder com botões | termos WhatsApp Business / Meta |
 | Web Speech API (Google, no Chrome) | voz para texto | recurso do navegador |
 | Vitest | testes | MIT |
-| WhatsApp (links wa.me) | avisos | termos Meta |
+| WhatsApp (links wa.me) | abrir conversa com a equipe e com o bot | termos Meta |
 | Ícone do app | desenhado para o projeto | próprio |
+
+## Bot de WhatsApp (voz e toque)
+
+O produtor registra leite, gastos e vendas mandando **áudio ou texto** para o número do CowLOW. O bot repete o que ouviu, mostra os botões **Sim, salvar** e **Não** e só grava depois do "sim" (tocado ou falado). Tudo cai nos mesmos dados do app.
+
+| O produtor manda | O bot faz |
+|---|---|
+| Código de 6 números (gerado no app em Propriedade e conta → Conectar WhatsApp, vale 15 min) | Conecta o número à conta |
+| Áudio "Tirei 172 litros hoje" | Transcreve (Gemini), responde `Ouvi: "..."` + o que entendeu + botões |
+| "sim" / "não" (botão, texto ou áudio) | Salva ou descarta o registro pendente |
+| "não, foram 180 litros" | Corrige o registro pendente e pergunta de novo |
+| "comprei 10 sacos de ração" (sem valor) | Pergunta o valor; "600 reais" completa |
+| CUSTO ou "quanto tá custando meu litro?" | Custo do litro do mês, preço, lucro/prejuízo, maior gasto, semanas com prejuízo |
+| TÉCNICO | Abre pedido de visita (um por vez) |
+| Qualquer dúvida | Mesmo assistente do app, mesma conversa (aparece no app com o selo "pelo WhatsApp"); 30 perguntas por dia |
+| Foto | Orienta a usar a triagem no app |
+| MENU / SAIR | Mostra os comandos / desconecta o número |
+
+Arquivos: `app/api/whatsapp/route.ts` (webhook), `app/api/whatsapp/vincular/route.ts` (código), `lib/whatsapp/meta.ts` (assinatura, leitura, envio, áudio), `lib/whatsapp/intencao.ts` (regras e textos), `lib/whatsapp/bot.ts` (lógica), `lib/assistente.ts` (assistente compartilhado), `components/ConectarWhatsApp.tsx`, `supabase/whatsapp.sql`.
+
+### Como ligar (passo a passo)
+
+1. **Supabase → SQL Editor:** rode `supabase/whatsapp.sql` (depois do `schema.sql`).
+2. **Gemini:** crie a chave grátis em aistudio.google.com.
+3. **Meta:** em developers.facebook.com crie um app do tipo **Business**, adicione o produto **WhatsApp**, use o número de teste e cadastre até 5 celulares que vão conversar com o bot (WhatsApp → API Setup → "To").
+4. **Vercel → Settings → Environment Variables** (depois, **Redeploy**):
+
+| Variável | Onde pegar |
+|---|---|
+| `WHATSAPP_TOKEN` | Meta → WhatsApp → API Setup (o temporário vence em 24 h; para durar, crie um usuário do sistema no Business Manager) |
+| `WHATSAPP_PHONE_NUMBER_ID` | Meta → API Setup → Phone number ID |
+| `WHATSAPP_APP_SECRET` | Meta → App settings → Basic → App secret |
+| `WHATSAPP_VERIFY_TOKEN` | uma senha que vocês inventam (a mesma vai na Meta) |
+| `NEXT_PUBLIC_WHATSAPP_BOT` | número de teste, só dígitos com 55 (sem ele o cartão Conectar WhatsApp não aparece) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API Keys (secret) |
+| `GEMINI_API_KEY` | aistudio.google.com |
+| `IA_PROVEDOR` (opcional) | `claude` para o assistente e a triagem usarem a Claude; vazio = Gemini quando há chave |
+| `WHATSAPP_GRAPH_VERSION` (opcional) | padrão `v25.0` |
+
+5. **Meta → WhatsApp → Configuration → Webhook:** URL `https://SEU-APP.vercel.app/api/whatsapp`, o mesmo verify token, **Verify and save**, depois **Manage** e assine o campo **messages**.
+6. **Teste:** no app, Propriedade e conta → Conectar WhatsApp → mande o código. Depois: "oi", áudio "tirei 172 litros hoje", "sim", "quanto tá custando meu litro?". Confira no app o registro com a marca WhatsApp e, no Assistente, as perguntas com o selo.
+
+Se algo não responder: Vercel → projeto → **Logs**, filtre por `/api/whatsapp`. Mensagens sem assinatura válida são recusadas (401); sem `WHATSAPP_APP_SECRET` o webhook responde 500.
 
 ## Pontos para revisar antes do piloto
 
