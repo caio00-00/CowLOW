@@ -1,6 +1,6 @@
 import "server-only";
 /**
- * Assistente compartilhado entre o app (/api/assistente) e o bot de WhatsApp.
+ * Assistente compartilhado entre o app (/api/assistente) e os bots de WhatsApp e Telegram.
  * Monta o contexto com os números do produtor, chama a IA com o prompt fechado e grava a conversa.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -24,7 +24,7 @@ export interface PedidoAssistente {
   mensagem: string;
   conversa_id?: string | null;
   triagem_id?: string | null;
-  canal: "app" | "whatsapp";
+  canal: "app" | "whatsapp" | "telegram";
 }
 
 export async function responderAssistente(p: PedidoAssistente): Promise<{ conversa_id: string | undefined; resposta: string; sugerir_tecnico: boolean }> {

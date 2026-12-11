@@ -245,7 +245,7 @@ function Uso() {
         sb().from("usuarios").select("*", { count: "exact", head: true }).eq("papel", "tecnico").then((r) => r.count),
         contar("propriedades"),
         contar("lancamentos"),
-        sb().from("lancamentos").select("*", { count: "exact", head: true }).in("origem", ["voz", "whatsapp"]).then((r) => r.count),
+        sb().from("lancamentos").select("*", { count: "exact", head: true }).in("origem", ["voz", "whatsapp", "telegram"]).then((r) => r.count),
         sb().from("lancamentos").select("*", { count: "exact", head: true }).gte("criado_em", semana).then((r) => r.count),
         contar("triagens"),
         contar("visitas"),
@@ -257,7 +257,7 @@ function Uso() {
   }, []);
   const itens: [string, string, LucideIcon][] = [
     ["produtores", "Produtores", UsersRound], ["tecnicos", "Técnicos", UserRoundCheck], ["propriedades", "Propriedades", House],
-    ["lancamentos", "Registros (total)", ClipboardList], ["voz", "Registros por voz ou WhatsApp", Mic], ["lancSemana", "Registros nos últimos 7 dias", CalendarClock],
+    ["lancamentos", "Registros (total)", ClipboardList], ["voz", "Registros por voz, WhatsApp ou Telegram", Mic], ["lancSemana", "Registros nos últimos 7 dias", CalendarClock],
     ["triagens", "Triagens por foto", ScanSearch], ["visitas", "Pedidos de técnico", Eye], ["realizadas", "Visitas realizadas", ShieldCheck],
     ["conversas", "Conversas com o assistente", MessagesSquare],
   ];

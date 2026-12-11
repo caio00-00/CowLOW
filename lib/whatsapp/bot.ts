@@ -1,7 +1,9 @@
 import "server-only";
 /**
- * Lógica do bot de WhatsApp. Chamada pelo webhook (app/api/whatsapp) depois de responder 200 à Meta.
- * Sem login no WhatsApp: usa a service role e SEMPRE filtra pelo usuário ligado ao número.
+ * Lógica do bot do CowLOW, usada pelo WhatsApp (app/api/whatsapp) e pelo Telegram (app/api/telegram),
+ * chamada depois de responder 200 ao webhook.
+ * Sem login no chat: usa a service role e SEMPRE filtra pelo usuário ligado ao número/conta.
+ * O que muda de um canal para outro (envio, áudio, coluna do vínculo, textos) fica em `CanalBot`.
  */
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -37,15 +39,51 @@ export function agoraBrasil(base = new Date()): Date {
 const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
+/** O que o núcleo do bot precisa de cada canal de chat. */
+export interface CanalBot {
+  nome: "whatsapp" | "telegram";
+  /** para o produtor ler: "WhatsApp", "Telegram" */
+  rotulo: string;
+  /** como o produtor chama o que conectou: "número", "Telegram" */
+  oQue: string;
+  /** coluna de `usuarios` com o id do chat vinculado */
+  coluna: "whatsapp_id" | "telegram_id";
+  colunaData: "whatsapp_vinculado_em" | "telegram_vinculado_em";
+  /** prefixo nos ids gravados em whatsapp_eventos/whatsapp_uso, para os canais não colidirem */
+  prefixo: string;
+  enviarTexto(para: Remetente, texto: string): Promise<unknown>;
+  enviarBotoes(para: Remetente, texto: string, botoes: { id: string; titulo: string }[]): Promise<unknown>;
+  baixarMidia(id: string): Promise<{ mime: string; base64: string }>;
+  /** opcional: mostra "digitando..." enquanto o áudio é ouvido ou a IA pensa */
+  digitando?(para: Remetente): Promise<unknown>;
+}
+
+export const CANAL_WHATSAPP: CanalBot = {
+  nome: "whatsapp",
+  rotulo: "WhatsApp",
+  oQue: "número",
+  coluna: "whatsapp_id",
+  colunaData: "whatsapp_vinculado_em",
+  prefixo: "",
+  enviarTexto: (p, t) => enviarTexto(p, t),
+  enviarBotoes: (p, t, b) => enviarBotoes(p, t, b),
+  baixarMidia: (id) => baixarMidia(id),
+};
+
 interface Contexto {
   db: SupabaseClient;
+  canal: CanalBot;
   para: Remetente;
   /** "Ouvi: ..." quando veio de áudio, para o produtor conferir a transcrição */
   prefixo: string;
 }
 
-const responder = (c: Contexto, texto: string) => enviarTexto(c.para, c.prefixo + texto);
-const responderComBotoes = (c: Contexto, texto: string, botoes: { id: string; titulo: string }[]) => enviarBotoes(c.para, c.prefixo + texto, botoes);
+const responder = (c: Contexto, texto: string) => c.canal.enviarTexto(c.para, c.prefixo + texto);
+const responderComBotoes = (c: Contexto, texto: string, botoes: { id: string; titulo: string }[]) => c.canal.enviarBotoes(c.para, c.prefixo + texto, botoes);
+const log = (c: Contexto) => `[${c.canal.nome}]`;
+/** "conecte este número" / "conecte este Telegram" */
+const pedirConexao = (c: Contexto) =>
+  `conecte este ${c.canal.oQue} no app: em *Propriedade e conta*, toque em *Conectar ${c.canal.rotulo}* e mande aqui o código de 6 números.`;
 
 async function contarUso(db: SupabaseClient, remetente: string, tipo: "codigo_errado" | "pergunta", desdeMs: number) {
   const { count } = await db.from("whatsapp_uso").select("id", { count: "exact", head: true })
@@ -53,48 +91,54 @@ async function contarUso(db: SupabaseClient, remetente: string, tipo: "codigo_er
   return count ?? 0;
 }
 
-export async function processarMensagem(m: MensagemRecebida): Promise<void> {
-  const c: Contexto = { db: null as unknown as SupabaseClient, para: m.remetente, prefixo: "" };
+/** Mensagem do WhatsApp (a rota /api/whatsapp chama esta). */
+export const processarMensagem = (m: MensagemRecebida) => processarMensagemCanal(m, CANAL_WHATSAPP);
+
+export async function processarMensagemCanal(m: MensagemRecebida, canal: CanalBot): Promise<void> {
+  const c: Contexto = { db: null as unknown as SupabaseClient, canal, para: m.remetente, prefixo: "" };
   try {
     c.db = dbAdmin();
-    // A Meta pode reenviar a mesma mensagem: grava o id e para se já existia
-    const { error: repetida } = await c.db.from("whatsapp_eventos").insert({ id: m.id });
+    // O canal pode reenviar a mesma mensagem: grava o id e para se já existia
+    const { error: repetida } = await c.db.from("whatsapp_eventos").insert({ id: canal.prefixo + m.id });
     if (repetida) {
-      if (repetida.code === "23505") console.log(`[whatsapp] mensagem ${m.id.slice(-8)} repetida, ignorada`);
+      if (repetida.code === "23505") console.log(`${log(c)} mensagem ${m.id.slice(-8)} repetida, ignorada`);
       // tabela faltando ou outro erro do banco: avisa no log e segue (melhor responder do que ficar mudo)
-      else console.error(`[whatsapp] não gravei o id da mensagem (${repetida.code}): ${repetida.message}. Rodou supabase/whatsapp.sql?`);
+      else console.error(`${log(c)} não gravei o id da mensagem (${repetida.code}): ${repetida.message}. Rodou supabase/whatsapp.sql?`);
       if (repetida.code === "23505") return;
     }
     await tratar(c, m);
   } catch (e) {
-    console.error("[whatsapp] Bot do WhatsApp falhou", e);
-    await enviarTexto(m.remetente, "Tive um problema aqui e não consegui responder. Tente de novo em instantes.").catch((e2) => console.error("[whatsapp] nem o aviso de erro foi enviado", e2));
+    console.error(`${log(c)} Bot falhou`, e);
+    await canal.enviarTexto(m.remetente, "Tive um problema aqui e não consegui responder. Tente de novo em instantes.").catch((e2) => console.error(`${log(c)} nem o aviso de erro foi enviado`, e2));
   }
 }
 
 async function tratar(c: Contexto, m: MensagemRecebida) {
-  const { db } = c;
+  const { db, canal } = c;
   const chave = chaveRemetente(m.remetente);
+  /** chave nos limites (whatsapp_uso), separada por canal */
+  const chaveUso = canal.prefixo + chave;
 
   // ---------- quem é ----------
-  let { data: usuario } = await db.from("usuarios").select("id,nome").eq("whatsapp_id", chave).maybeSingle();
+  let { data: usuario } = await db.from("usuarios").select("id,nome").eq(canal.coluna, chave).maybeSingle();
   if (!usuario && m.remetente.numero && m.remetente.numero !== chave)
-    ({ data: usuario } = await db.from("usuarios").select("id,nome").eq("whatsapp_id", m.remetente.numero).maybeSingle());
+    ({ data: usuario } = await db.from("usuarios").select("id,nome").eq(canal.coluna, m.remetente.numero).maybeSingle());
 
-  console.log(`[whatsapp] ${m.tipo} de ${mascarar(m.remetente.numero)}: ${usuario ? "conta conectada" : "número sem conta"}`);
+  console.log(`${log(c)} ${m.tipo} de ${mascarar(m.remetente.numero ?? chave)}: ${usuario ? "conta conectada" : "sem conta"}`);
 
   // ---------- o que disse ----------
   let texto = m.texto ?? "";
   if (m.tipo === "imagem")
     return responder(c, usuario
       ? "Recebi a foto. A análise do pasto é feita no app, na aba *Pasto*, com 2 a 4 fotos e umas perguntas rápidas. Assim eu consigo dizer com mais segurança o que pode estar acontecendo."
-      : "Olá! Para usar o CowLOW, conecte este número no app primeiro: em *Propriedade e conta*, toque em *Conectar WhatsApp* e mande aqui o código de 6 números.");
+      : `Olá! Para usar o CowLOW, ${pedirConexao(c)}`);
   if (m.tipo === "outro") return responder(c, "Por enquanto eu entendo texto e áudio. Mande MENU para ver o que posso fazer.");
   if (m.tipo === "audio") {
-    if (!usuario) return responder(c, "Olá! Para usar o CowLOW, conecte este número no app: em *Propriedade e conta*, toque em *Conectar WhatsApp* e mande aqui o código de 6 números.");
+    if (!usuario) return responder(c, `Olá! Para usar o CowLOW, ${pedirConexao(c)}`);
     if (!process.env.GEMINI_API_KEY || !m.audioId) return responder(c, "Ainda não consigo ouvir áudio. Escreva, por exemplo: tirei 172 litros hoje.");
+    await canal.digitando?.(m.remetente).catch(() => undefined);
     try {
-      texto = await transcreverAudio(await baixarMidia(m.audioId));
+      texto = await transcreverAudio(await canal.baixarMidia(m.audioId));
     } catch (e) {
       console.error("Transcrição falhou", e);
       return responder(c, "Não consegui ouvir esse áudio. Pode mandar de novo, ou escrever?");
@@ -112,21 +156,21 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
   if (!usuario) {
     const intencao = decidirIntencao(texto, { temPendente: false, hoje: agora });
     if (intencao.tipo !== "codigo")
-      return responder(c, "Olá! Eu sou o CowLOW. Para começar, abra o app, vá em *Propriedade e conta*, toque em *Conectar WhatsApp* e mande aqui o código de 6 números.");
-    if ((await contarUso(db, chave, "codigo_errado", 3600_000)) >= LIMITE_CODIGOS_ERRADOS_HORA)
+      return responder(c, `Olá! Eu sou o CowLOW. Para começar, abra o app, vá em *Propriedade e conta*, toque em *Conectar ${canal.rotulo}* e mande aqui o código de 6 números.`);
+    if ((await contarUso(db, chaveUso, "codigo_errado", 3600_000)) >= LIMITE_CODIGOS_ERRADOS_HORA)
       return responder(c, "Muitos códigos errados. Espere uma hora e gere um código novo no app.");
     const { data: cod } = await db.from("whatsapp_codigos").select("usuario_id").eq("codigo", intencao.codigo).gt("expira_em", new Date().toISOString()).maybeSingle();
     if (!cod) {
-      await db.from("whatsapp_uso").insert({ remetente: chave, tipo: "codigo_errado" });
+      await db.from("whatsapp_uso").insert({ remetente: chaveUso, tipo: "codigo_errado" });
       return responder(c, "Esse código não vale ou já venceu (ele dura 15 minutos). Gere outro no app e mande de novo.");
     }
-    const { error } = await db.from("usuarios").update({ whatsapp_id: chave, whatsapp_vinculado_em: new Date().toISOString() }).eq("id", cod.usuario_id);
+    const { error } = await db.from("usuarios").update({ [canal.coluna]: chave, [canal.colunaData]: new Date().toISOString() }).eq("id", cod.usuario_id);
     if (error) {
-      console.error("Vincular WhatsApp", error.message);
-      return responder(c, error.code === "23505" ? "Este número já está conectado a outra conta. Mande SAIR por ela antes." : "Não consegui conectar agora. Tente de novo.");
+      console.error(`Vincular ${canal.rotulo}`, error.message);
+      return responder(c, error.code === "23505" ? `Este ${canal.oQue} já está conectado a outra conta. Mande SAIR por ela antes.` : "Não consegui conectar agora. Tente de novo.");
     }
     await db.from("whatsapp_codigos").delete().eq("usuario_id", cod.usuario_id);
-    return responderComBotoes(c, `Pronto, número conectado! ${TEXTO_MENU}`, BOTOES_MENU);
+    return responderComBotoes(c, `Pronto, ${canal.oQue} conectado! ${TEXTO_MENU}`, BOTOES_MENU);
   }
 
   // ---------- número conectado ----------
@@ -134,7 +178,7 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
   const { data: pend } = await db.from("whatsapp_pendentes").select("lancamento").eq("usuario_id", usuario.id).maybeSingle();
   const pendente = (pend?.lancamento ?? null) as LancamentoInterpretado | null;
   const intencao = decidirIntencao(texto, { temPendente: Boolean(pendente), faltaValor: pendente?.faltando.includes("valor"), hoje: agora });
-  console.log(`[whatsapp] intenção: ${intencao.tipo}${prop ? "" : " (sem propriedade)"}`);
+  console.log(`${log(c)} intenção: ${intencao.tipo}${prop ? "" : " (sem propriedade)"}`);
 
   const semPropriedade = () => responder(c, "Antes, cadastre sua propriedade no app (leva 1 minuto). Depois é só mandar os áudios aqui.");
 
@@ -147,13 +191,13 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
 
   switch (intencao.tipo) {
     case "codigo":
-      return responder(c, "Este número já está conectado. Para trocar de conta, mande SAIR e depois o código novo.");
+      return responder(c, `Este ${canal.oQue} já está conectado. Para trocar de conta, mande SAIR e depois o código novo.`);
     case "menu":
       return responderComBotoes(c, `Olá${usuario.nome ? `, ${usuario.nome.split(" ")[0]}` : ""}! ${TEXTO_MENU}`, BOTOES_MENU);
     case "sair":
       await db.from("whatsapp_pendentes").delete().eq("usuario_id", usuario.id);
-      await db.from("usuarios").update({ whatsapp_id: null, whatsapp_vinculado_em: null }).eq("id", usuario.id);
-      return responder(c, "Número desconectado. Seus dados continuam no app. Para voltar, gere um código novo em Propriedade e conta.");
+      await db.from("usuarios").update({ [canal.coluna]: null, [canal.colunaData]: null }).eq("id", usuario.id);
+      return responder(c, `${canal.oQue === "número" ? "Número" : canal.rotulo} desconectado. Seus dados continuam no app. Para voltar, gere um código novo em Propriedade e conta.`);
     case "custo": {
       if (!prop) return semPropriedade();
       const inicioMes = `${hoje.slice(0, 7)}-01`;
@@ -178,7 +222,7 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
       if (!prop) return semPropriedade();
       const { data: aberta } = await db.from("visitas").select("id,status").eq("propriedade_id", prop.id).in("status", ["solicitada", "agendada"]).limit(1).maybeSingle();
       if (aberta) return responder(c, `Você já tem um pedido de técnico ${aberta.status === "agendada" ? "agendado" : "aguardando a equipe"}. Acompanhe na aba *Técnico* do app.`);
-      const { error } = await db.from("visitas").insert({ propriedade_id: prop.id, status: "solicitada", motivo: "Pedido pelo WhatsApp" });
+      const { error } = await db.from("visitas").insert({ propriedade_id: prop.id, status: "solicitada", motivo: `Pedido pelo ${canal.rotulo}` });
       if (error) throw error;
       return responder(c, "Pedido de técnico feito. A equipe vai escolher o técnico e a data e você acompanha na aba *Técnico* do app. Se quiser, conte aqui o que está acontecendo.");
     }
@@ -194,7 +238,7 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
         quantidade: pendente.quantidade,
         unidade: pendente.unidade,
         data: pendente.data,
-        origem: "whatsapp",
+        origem: canal.nome,
         texto_original: (pendente as LancamentoInterpretado & { texto?: string }).texto ?? null,
         sync_id: randomUUID(),
       });
@@ -215,11 +259,12 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
       if (!prop) return semPropriedade();
       return mostrarPendente({ ...intencao.lancamento, texto } as LancamentoInterpretado);
     case "pergunta": {
-      if ((await contarUso(db, chave, "pergunta", 86_400_000)) >= LIMITE_PERGUNTAS_DIA)
+      if ((await contarUso(db, chaveUso, "pergunta", 86_400_000)) >= LIMITE_PERGUNTAS_DIA)
         return responder(c, "Hoje você já fez muitas perguntas. Amanhã eu respondo mais. Para registrar leite e gastos, pode continuar mandando.");
-      await db.from("whatsapp_uso").insert({ remetente: chave, tipo: "pergunta" });
+      await db.from("whatsapp_uso").insert({ remetente: chaveUso, tipo: "pergunta" });
+      await canal.digitando?.(m.remetente).catch(() => undefined);
       const { data: ultima } = await db.from("conversas").select("id").eq("usuario_id", usuario.id).order("atualizado_em", { ascending: false }).limit(1).maybeSingle();
-      const r = await responderAssistente({ db, usuarioId: usuario.id, nome: usuario.nome, mensagem: intencao.texto, conversa_id: ultima?.id ?? null, canal: "whatsapp" });
+      const r = await responderAssistente({ db, usuarioId: usuario.id, nome: usuario.nome, mensagem: intencao.texto, conversa_id: ultima?.id ?? null, canal: canal.nome });
       if (r.sugerir_tecnico) return responderComBotoes(c, r.resposta, [{ id: "tecnico", titulo: "Pedir técnico" }]);
       return responder(c, r.resposta);
     }

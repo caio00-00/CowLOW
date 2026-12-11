@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Beef, ChevronRight, House, LoaderCircle, LocateFixed, LogOut, MapPin, Plus, Sprout, Trash2, UserRound } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
 import { ConectarWhatsApp } from "@/components/ConectarWhatsApp";
+import { ConectarTelegram } from "@/components/ConectarTelegram";
 import { Aviso, Cabecalho, Selo, cascata } from "@/components/ui";
 import { cabecalhoAuth, sb } from "@/lib/supabase";
 import { baixarDados } from "@/lib/sync";
@@ -210,6 +211,7 @@ export default function PropriedadePage() {
             </button>
           </section>
 
+          <ConectarTelegram uid={uid} online={online} estilo={cascata(4)} />
           <ConectarWhatsApp uid={uid} online={online} estilo={cascata(4)} />
 
           <section className="entrada space-y-3" style={cascata(5)}>

@@ -3,7 +3,7 @@ import { postarApi } from "@/lib/api";
 import Link from "next/link";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { MessageCircle, MessageCirclePlus, Mic, SendHorizontal, Sparkles, Square, UserRoundCheck } from "lucide-react";
+import { MessageCircle, MessageCirclePlus, Mic, Send, SendHorizontal, Sparkles, Square, UserRoundCheck } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
 import { Aviso, Cabecalho, Carregando, Simbolo, cascata } from "@/components/ui";
 import { sb } from "@/lib/supabase";
@@ -112,6 +112,11 @@ function Chat() {
                 {m.canal === "whatsapp" && (
                   <span className={`mb-1 flex items-center gap-1 text-xs font-bold ${eu ? "text-white/60" : "text-pasto-700"}`}>
                     <MessageCircle className="h-3.5 w-3.5" /> pelo WhatsApp
+                  </span>
+                )}
+                {m.canal === "telegram" && (
+                  <span className={`mb-1 flex items-center gap-1 text-xs font-bold ${eu ? "text-white/60" : "text-pasto-700"}`}>
+                    <Send className="h-3.5 w-3.5" /> pelo Telegram
                   </span>
                 )}
                 {m.texto}

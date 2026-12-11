@@ -69,7 +69,7 @@ export interface Lancamento {
   quantidade?: number | null;
   unidade?: string | null;
   data: string; // AAAA-MM-DD
-  origem: "voz" | "texto" | "whatsapp";
+  origem: "voz" | "texto" | "whatsapp" | "telegram";
   texto_original?: string | null;
   sync_id: string;
 }
@@ -125,7 +125,7 @@ export interface MensagemChat {
   texto: string;
   em: string;
   /** de onde veio a mensagem; sem valor = app */
-  canal?: "app" | "whatsapp";
+  canal?: "app" | "whatsapp" | "telegram";
 }
 
 export const AVISO_LABORATORIO =
