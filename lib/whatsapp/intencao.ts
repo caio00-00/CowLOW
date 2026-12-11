@@ -9,7 +9,6 @@ import { NOME_CATEGORIA } from "../tipos";
 export type Intencao =
   | { tipo: "menu" }
   | { tipo: "custo" }
-  | { tipo: "tecnico" }
   | { tipo: "sair" }
   | { tipo: "codigo"; codigo: string }
   | { tipo: "confirmar" }
@@ -37,7 +36,6 @@ export function decidirIntencao(texto: string, opts: { temPendente: boolean; fal
   const s = limpar(texto);
   if (/^\d{6}$/.test(s.replace(/\s/g, ""))) return { tipo: "codigo", codigo: s.replace(/\s/g, "") };
   if (/^(menu|oi|ola|ajuda|inicio|comecar|bom dia|boa tarde|boa noite|opa|e ai)$/.test(s)) return { tipo: "menu" };
-  if (/^(tecnico|pedir tecnico|chamar tecnico|quero um tecnico|preciso de um tecnico|visita|pedir visita)$/.test(s)) return { tipo: "tecnico" };
   if (/^(sair|desconectar|desvincular)$/.test(s)) return { tipo: "sair" };
   if (ehPerguntaDeCusto(texto)) return { tipo: "custo" };
 
@@ -132,15 +130,16 @@ export function textoCusto(r: Resumo, nomeMes: string, semanasRecentes: Semana[]
     linhas.push(`Maior gasto: ${NOME_CATEGORIA[maior[0]].split(" (")[0].toLowerCase()}, ${Math.round((maior[1] / r.gastos) * 100)}% do total`);
   const ruins = semanasRecentes.filter((s) => s.prejuizo);
   if (ruins.length)
-    linhas.push(`\nAtenção: ${ruins.length === 1 ? "a semana de" : "as semanas de"} ${ruins.map((s) => dataCurta(s.inicio)).join(" e ")} ${ruins.length === 1 ? "deu" : "deram"} prejuízo. Veja no app ou responda TÉCNICO para pedir uma visita.`);
+    linhas.push(`\nAtenção: ${ruins.length === 1 ? "a semana de" : "as semanas de"} ${ruins.map((s) => dataCurta(s.inicio)).join(" e ")} ${ruins.length === 1 ? "deu" : "deram"} prejuízo. Veja no app onde dá para economizar.`);
   return linhas.join("\n");
 }
 
 export const TEXTO_MENU =
-  "Sou o CowLOW. Pode mandar *áudio* ou texto:\n" +
+  "Sou o LacZap. Pode mandar *áudio* ou texto:\n" +
   "- \"Tirei 172 litros hoje\"\n" +
   "- \"Comprei 10 sacos de ração por 600 reais\"\n" +
   "- \"Vendi 2.400 litros por 5.880 reais\"\n" +
   "- \"Quanto tá custando meu litro?\"\n" +
-  "- Qualquer dúvida sobre pasto, ração e custos\n\n" +
-  "Eu sempre mostro o que entendi antes de salvar. Comandos: CUSTO, TÉCNICO, MENU, SAIR.";
+  "- Qualquer dúvida sobre pasto, ração e custos\n" +
+  "- 📷 *Foto* de vaca, úbere, ferida, carrapato, cocho, silagem ou pasto: eu digo o que pode ser e o que fazer\n\n" +
+  "Eu sempre mostro o que entendi antes de salvar. Comandos: CUSTO, MENU, SAIR.";

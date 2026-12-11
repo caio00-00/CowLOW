@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { assinaturaValida, lerMensagens, resumoPayload } from "@/lib/whatsapp/meta";
 import { processarMensagem } from "@/lib/whatsapp/bot";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 /** Verificação do webhook (Meta → Configuração do webhook → Verificar e salvar). */
 export async function GET(req: Request) {

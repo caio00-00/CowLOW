@@ -1,26 +1,25 @@
-/* CowLOW service worker — deixa o app abrir e funcionar sem internet.
+/* LacZap service worker — deixa o app abrir e funcionar sem internet.
  * - Páginas: rede primeiro, cache se estiver offline.
  * - Arquivos estáticos (_next/static, ícones): cache primeiro.
  * - /api e Supabase: nunca em cache (os dados offline ficam no IndexedDB). */
-const VERSAO = "cowlow-v3";
+const VERSAO = "laczap-v4";
 const PAGINAS = [
   "/",
   "/entrar",
   "/produtor",
   "/produtor/registrar",
   "/produtor/pastos",
-  "/produtor/tecnico",
+  "/produtor/foto",
   "/produtor/assistente",
   "/produtor/propriedade",
-  "/tecnico",
   "/admin",
   "/offline.html",
   "/manifest.webmanifest",
   "/icone-192.png",
   "/icone-512.png",
-  "/marca/logo-horizontal.svg",
-  "/marca/logo-vaca.svg",
-  "/marca/simbolo.svg",
+  "/marca/logo-horizontal.png",
+  "/marca/logo-vaca.png",
+  "/marca/simbolo.png",
 ];
 
 self.addEventListener("install", (e) => {
@@ -78,7 +77,7 @@ self.addEventListener("fetch", (e) => {
           } catch {}
           const offline = await caches.match("/offline.html");
           if (offline) return offline;
-          return new Response("<h1>Sem conexão</h1><p>Abra o CowLOW de novo quando tiver internet.</p>", {
+          return new Response("<h1>Sem conexão</h1><p>Abra o LacZap de novo quando tiver internet.</p>", {
             status: 503,
             headers: { "content-type": "text/html; charset=utf-8" },
           });

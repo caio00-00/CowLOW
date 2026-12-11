@@ -5,10 +5,10 @@ import { ProvedorSessao } from "@/components/Sessao";
 import { RegistrarSW } from "@/components/RegistrarSW";
 
 export const metadata: Metadata = {
-  title: "CowLOW — custo do litro de leite",
+  title: "LacZap — custo do litro de leite",
   description: "Registre gastos e leite por voz, veja o custo por litro e cuide do pasto.",
-  applicationName: "CowLOW",
-  appleWebApp: { capable: true, title: "CowLOW", statusBarStyle: "default" },
+  applicationName: "LacZap",
+  appleWebApp: { capable: true, title: "LacZap", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

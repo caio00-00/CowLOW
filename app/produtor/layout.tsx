@@ -5,7 +5,7 @@ import { BarraConexao, Guarda, MenuProdutor, TopoProdutor } from "@/components/u
 export default function LayoutProdutor({ children }: { children: React.ReactNode }) {
   const caminho = usePathname();
   return (
-    <Guarda papeis={["produtor", "admin"]}>
+    <Guarda papeis={["produtor", "tecnico", "admin"]}>
       <BarraConexao />
       <TopoProdutor />
       {/* a chave reinicia a animação de entrada a cada troca de tela */}

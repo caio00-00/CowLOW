@@ -1,8 +1,8 @@
 /**
  * Dados de demonstração (produtor fictício) para o pitch não depender de digitar ao vivo.
  * Uso:  node --env-file=.env.local scripts/seed-demo.mjs
- * Cria (ou recria) 3 contas — senha de todas: cowlow123
- *   produtor.demo@cowlow.app   técnico.demo → tecnico.demo@cowlow.app   admin.demo@cowlow.app
+ * Cria (ou recria) 2 contas — senha de todas: cowlow123 (nome antigo do app; as contas já existem no Supabase)
+ *   produtor.demo@cowlow.app   admin.demo@cowlow.app
  */
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
@@ -35,8 +35,7 @@ const dia = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d;
 const ok = (r) => { if (r.error) throw r.error; return r.data; };
 
 const produtor = await conta("produtor.demo@cowlow.app", "José da Silva (demo)", "34999990001", "produtor");
-const tecnico = await conta("tecnico.demo@cowlow.app", "Ana Técnica (demo)", "34999990002", "tecnico");
-await conta("admin.demo@cowlow.app", "Equipe CowLOW (demo)", "34999990003", "admin");
+await conta("admin.demo@cowlow.app", "Equipe LacZap (demo)", "34999990003", "admin");
 
 const prop = ok(await db.from("propriedades").insert({
   produtor_id: produtor, nome: "Sítio Boa Vista (fictício)", municipio: "Uberlândia - MG", area_ha: 22,
@@ -70,7 +69,7 @@ for (let n = 55; n >= 0; n--) {
 }
 ok(await db.from("lancamentos").insert(lancs));
 
-const triagem = ok(await db.from("triagens").insert({
+ok(await db.from("triagens").insert({
   pasto_id: pastos[0].id, foto_urls: [],
   respostas: { altura: "Abaixo do tornozelo", cor: "Amarelada", solo_exposto: "Muitas falhas", cupins: "Poucos", descanso: "Não descansa (gado direto)", adubacao: "Nunca/não sei", analise: "Nunca" },
   resultado: {
@@ -83,17 +82,11 @@ const triagem = ok(await db.from("triagens").insert({
     ],
     confianca: "media", motivo_confianca: "Exemplo de demonstração (sem fotos reais).",
     recomenda_tecnico: true, urgencia: "media",
-    proximos_passos: ["Fazer análise de solo deste pasto", "Deixar o pasto descansar antes de voltar o gado", "Pedir visita do técnico"],
-    aviso: "A foto não substitui a análise de solo em laboratório nem a visita de um técnico.",
+    proximos_passos: ["Fazer análise de solo deste pasto", "Deixar o pasto descansar antes de voltar o gado", "Chamar um técnico de confiança para olhar o pasto"],
+    aviso: "A foto não substitui a análise de solo em laboratório nem a avaliação de um técnico.",
   },
   data: dia(3).toISOString(),
 }).select().single());
 
-ok(await db.from("visitas").insert({
-  propriedade_id: prop.id, pasto_id: pastos[0].id, triagem_id: triagem.id, status: "solicitada",
-  motivo: "Resultado da triagem por foto — pasto rapado e amarelado", melhor_dia: "Manhã",
-}));
-
 console.log(`Pronto! ${lancs.length} registros criados.`);
-console.log("Contas (senha cowlow123): produtor.demo@cowlow.app · tecnico.demo@cowlow.app · admin.demo@cowlow.app");
-console.log("Técnico demo:", tecnico);
+console.log("Contas (senha cowlow123): produtor.demo@cowlow.app · admin.demo@cowlow.app");

@@ -6,7 +6,8 @@ import "server-only";
  * As respostas usam os números do próprio produtor e vêm marcadas como demonstração.
  */
 import type { PorAnimal, Resumo, Semana } from "./calculos";
-import { AVISO_LABORATORIO, type ResultadoTriagem } from "./tipos";
+import { AVISO_LABORATORIO, type ResultadoTriagem, type TipoFoto } from "./tipos";
+import type { RespostaIA } from "./analise";
 
 export const MARCA_DEMO = "(Resposta de demonstração, sem IA.)";
 
@@ -38,7 +39,7 @@ export function assistenteDemo(pergunta: string, d: DadosDemo): { resposta: stri
   if (tem(t, "tecnico", "visita"))
     return fim(
       "Chame o técnico quando: o custo por litro passa do preço do leite por duas semanas ou mais; o pasto está rapado, amarelado ou com muitas falhas; aparece erosão; ou um animal adoece. " +
-        (ruins.length >= 2 ? `No seu caso já houve ${ruins.length} semanas com prejuízo, então vale pedir a visita. ` : "") +
+        (ruins.length >= 2 ? `No seu caso já houve ${ruins.length} semanas com prejuízo, então vale chamar um técnico de confiança. ` : "") +
         (d.triagem?.recomendaTecnico ? `A última triagem do ${d.triagem.pasto} também indicou o técnico. ` : "") +
         "Dose de adubo, calcário ou remédio só o técnico define.",
       ruins.length >= 2 || Boolean(d.triagem?.recomendaTecnico),
@@ -74,20 +75,20 @@ export function assistenteDemo(pergunta: string, d: DadosDemo): { resposta: stri
 }
 
 export function triagemDemo(respostas: Record<string, string>): Omit<ResultadoTriagem, "aviso"> & { aviso: string } {
-  const ind: { titulo: string; explicacao: string }[] = [];
+  const ind: { titulo: string; explicacao: string; gravidade?: "leve" | "moderada" | "grave" }[] = [];
   const passos: string[] = [];
   let pontos = 0;
   const r = (k: string) => respostas[k] ?? "";
-  if (/tornozelo/i.test(r("altura"))) { ind.push({ titulo: "Capim muito baixo", explicacao: "O gado está comendo mais rápido do que o capim cresce. Com pouco capim, a vaca precisa de mais ração." }); pontos += 2; passos.push("Tirar o gado e deixar o pasto descansar até o capim passar da canela"); }
+  if (/tornozelo/i.test(r("altura"))) { ind.push({ titulo: "Capim muito baixo", explicacao: "O gado está comendo mais rápido do que o capim cresce. Com pouco capim, a vaca precisa de mais ração.", gravidade: "moderada" }); pontos += 2; passos.push("Tirar o gado e deixar o pasto descansar até o capim passar da canela"); }
   if (/amarel|roxa|seca/i.test(r("cor"))) { ind.push({ titulo: "Folhas fora da cor", explicacao: "Pode ser falta de nutriente no solo, mas também seca. Só a análise de solo confirma." }); pontos += 2; passos.push("Fazer a análise de solo deste pasto"); }
   if (/muitas|algumas/i.test(r("solo_exposto"))) { ind.push({ titulo: "Falhas com chão descoberto", explicacao: "Onde não há capim entra mato e a chuva leva a terra. Isso reduz a comida do pasto." }); pontos += /muitas/i.test(r("solo_exposto")) ? 2 : 1; }
   if (/muito/i.test(r("invasoras"))) { ind.push({ titulo: "Muito mato", explicacao: "O mato disputa espaço e adubo com o capim." }); pontos += 1; }
-  if (/eros|valeta|os dois/i.test(r("erosao"))) { ind.push({ titulo: "Sinais de erosão", explicacao: "A erosão leva a parte mais fértil do solo e piora com o tempo." }); pontos += 2; }
+  if (/eros|valeta|os dois/i.test(r("erosao"))) { ind.push({ titulo: "Sinais de erosão", explicacao: "A erosão leva a parte mais fértil do solo e piora com o tempo.", gravidade: "moderada" }); pontos += 2; }
   if (/n[aã]o descansa|menos de 20/i.test(r("descanso"))) passos.push("Dividir o pasto e fazer rodízio, com 25 a 35 dias de descanso");
   if (/nunca|mais de 3/i.test(r("adubacao")) || /nunca|mais de 2/i.test(r("analise"))) passos.push("Pedir ao técnico a recomendação de calcário e adubo depois da análise");
   if (!ind.length) ind.push({ titulo: "Sem sinal forte de problema", explicacao: "Pelas respostas, o pasto parece em condição razoável. Continue observando a altura do capim." });
   const recomenda = pontos >= 3;
-  if (recomenda) passos.push("Pedir visita do técnico");
+  if (recomenda) passos.push("Chamar um técnico de confiança para olhar o pasto");
   return {
     fotos_adequadas: true,
     problema_fotos: null,
@@ -101,5 +102,131 @@ export function triagemDemo(respostas: Record<string, string>): Omit<ResultadoTr
     urgencia: pontos >= 5 ? "alta" : pontos >= 3 ? "media" : "baixa",
     proximos_passos: passos.length ? passos : ["Continuar observando e repetir a triagem em 30 dias"],
     aviso: AVISO_LABORATORIO,
+  };
+}
+
+/** Tipo provável pela frase do produtor (modo demonstração, sem olhar a foto). */
+export function adivinharTipo(descricao: string | null | undefined): TipoFoto {
+  const t = (descricao ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (tem(t, "teta", "teto", "uber", "mastite", "grumo", "caneca")) return "ubere";
+  if (tem(t, "carrapat", "berne", "mosca", "piolho", "sarna")) return "parasitas";
+  if (tem(t, "ferida", "bicheira", "casco", "manca", "mancando", "machuc", "umbigo", "inchad")) return "ferimento";
+  if (tem(t, "cocho", "agua", "bebedouro", "sal ", "sal mineral", "acude")) return "cocho_agua";
+  if (tem(t, "silagem", "racao", "mofo", "farelo", "feno", "palma")) return "alimento";
+  if (tem(t, "bosta", "fezes", "diarreia", "caganeira")) return "fezes";
+  if (tem(t, "capim", "pasto", "solo", "cupim")) return "pasto";
+  return "vaca";
+}
+
+type Demo = Omit<RespostaIA, "tipo" | "fotos_adequadas" | "problema_fotos" | "confianca" | "motivo_confianca">;
+const DEMOS: Record<TipoFoto, Demo> = {
+  vaca: {
+    situacao: "atencao", resumo: "A vaca parece magra para quem está dando leite. Vale reforçar a comida dela antes que o leite caia mais.",
+    indicios: [
+      { titulo: "Costelas aparecendo", explicacao: "Dá para contar as últimas costelas. A vaca está usando a reserva do corpo para fazer leite.", gravidade: "moderada" },
+      { titulo: "Quadril saltado", explicacao: "Ponta do quadril e osso do rabo marcados: sinal de pouca energia na comida.", gravidade: "leve" },
+    ],
+    escore_valor: 2.5, escore_maximo: 5, escore_rotulo: "Escore corporal (ECC)",
+    recomenda_tecnico: true, profissional: "veterinario", urgencia: "media",
+    proximos_passos: ["Separe as vacas magras e dê o melhor volumoso para elas", "Confira se o cocho de sal mineral está sempre cheio", "Peça ao veterinário para ver verme e dentes"],
+    sinais_alerta: ["Ela parar de comer ou de ruminar", "O leite cair de um dia para o outro"],
+    impacto: "Vaca abaixo de 2,5 de escore costuma dar menos leite e demora mais para emprenhar de novo.",
+  },
+  ubere: {
+    situacao: "problema", resumo: "Um quarto do úbere parece mais inchado que os outros. Pode ser mastite: separe o leite desta vaca e chame o veterinário.",
+    indicios: [
+      { titulo: "Quarto inchado", explicacao: "O quarto de trás está maior e mais vermelho que os outros, sinal comum de inflamação.", gravidade: "grave" },
+      { titulo: "Teto com rachadura", explicacao: "Rachadura no teto deixa entrar bactéria e piora a mastite.", gravidade: "moderada" },
+    ],
+    recomenda_tecnico: true, profissional: "veterinario", urgencia: "alta",
+    proximos_passos: ["Faça o teste da caneca de fundo escuro com os primeiros jatos", "Ordenhe esta vaca por último e separe o leite dela", "Lave e seque bem os tetos antes e depois da ordenha"],
+    sinais_alerta: ["Sair sangue ou pus no leite", "A vaca ficar abatida ou com febre"],
+    impacto: "Mastite pode tirar até um terço do leite daquele quarto e o leite com remédio não pode ser vendido.",
+  },
+  ferimento: {
+    situacao: "problema", resumo: "Chame o veterinário hoje: a ferida parece aberta e úmida, com risco de bicheira.",
+    indicios: [
+      { titulo: "Ferida aberta", explicacao: "Ferida úmida atrai mosca e pode virar bicheira em poucos dias.", gravidade: "grave" },
+      { titulo: "Inchaço em volta", explicacao: "A pele em volta está inchada, sinal de infecção.", gravidade: "moderada" },
+    ],
+    recomenda_tecnico: true, profissional: "veterinario", urgencia: "alta",
+    proximos_passos: ["Limpe a ferida com água limpa e sabão neutro", "Deixe a vaca num lugar limpo, longe de lama e de mosca", "Olhe a ferida todo dia até o veterinário vir"],
+    sinais_alerta: ["Aparecer bicho (larva) na ferida", "A vaca mancar mais ou parar de comer"],
+    impacto: "Vaca com dor come menos e o leite cai; bicheira tratada tarde custa caro.",
+  },
+  parasitas: {
+    situacao: "atencao", resumo: "Tem bastante carrapato grande no couro. Já tira leite e pode passar a tristeza parasitária.",
+    indicios: [
+      { titulo: "Muitos carrapatos grandes", explicacao: "Carrapatos maiores que um grão de feijão são fêmeas cheias, prontas para soltar milhares de ovos no pasto.", gravidade: "moderada" },
+      { titulo: "Concentrados na virilha", explicacao: "É onde o couro é fino. Olhe também úbere, orelha e pescoço.", gravidade: "leve" },
+    ],
+    recomenda_tecnico: true, profissional: "veterinario", urgencia: "media",
+    proximos_passos: ["Conte os carrapatos grandes de um lado do corpo de 3 vacas", "Peça ao veterinário qual produto usar e o intervalo certo", "Anote o dia do banho para não repetir antes da hora"],
+    sinais_alerta: ["Vaca com febre, urina escura ou mucosa branca (tristeza)", "Bezerro abatido e sem mamar"],
+    impacto: "Infestação alta de carrapato pode derrubar a produção e o banho errado cria carrapato resistente.",
+  },
+  cocho_agua: {
+    situacao: "atencao", resumo: "O bebedouro está sujo, com limo. Vaca bebe menos água suja e o leite cai no mesmo dia.",
+    indicios: [
+      { titulo: "Água com limo", explicacao: "Limo verde e sujeira deixam a água com gosto ruim e a vaca bebe menos.", gravidade: "moderada" },
+      { titulo: "Lama em volta", explicacao: "Lama perto do bebedouro favorece casco ruim e mastite.", gravidade: "leve" },
+    ],
+    recomenda_tecnico: false, profissional: "nenhum", urgencia: "media",
+    proximos_passos: ["Esvazie e esfregue o bebedouro hoje", "Programe a limpeza toda semana", "Coloque pedra ou cascalho onde forma lama"],
+    sinais_alerta: ["As vacas não chegarem para beber", "A água acabar no meio do dia"],
+    impacto: "Cada litro de leite precisa de uns 4 litros de água: água ruim é leite perdido.",
+  },
+  alimento: {
+    situacao: "problema", resumo: "A silagem tem manchas de mofo. Retire a parte mofada antes de dar para as vacas.",
+    indicios: [
+      { titulo: "Mofo na silagem", explicacao: "Manchas brancas e esverdeadas são fungos que podem soltar toxina.", gravidade: "grave" },
+      { titulo: "Painel irregular", explicacao: "Silo aberto torto deixa entrar ar e o mofo avança.", gravidade: "moderada" },
+    ],
+    recomenda_tecnico: true, profissional: "agronomo", urgencia: "alta",
+    proximos_passos: ["Jogue fora a parte mofada; não dê para os animais", "Tire uma fatia reta do painel todo dia", "Cubra bem a lona e ponha peso por cima"],
+    sinais_alerta: ["Vaca abortar ou ter diarreia depois de comer", "O mofo aparecer em mais de um palmo"],
+    impacto: "Silagem mofada perde valor de comida e a toxina pode derrubar o leite e causar aborto.",
+  },
+  fezes: {
+    situacao: "atencao", resumo: "A bosta está mole demais, perto de diarreia. Pode ser mudança de comida, verme ou doença.",
+    indicios: [
+      { titulo: "Fezes muito moles", explicacao: "Bosta que espalha no chão mostra que a comida passou rápido demais pelo intestino.", gravidade: "moderada" },
+    ],
+    recomenda_tecnico: true, profissional: "veterinario", urgencia: "media",
+    proximos_passos: ["Veja se mudou a ração ou o volumoso nos últimos dias", "Garanta água limpa à vontade", "Observe se outras vacas estão assim"],
+    sinais_alerta: ["Aparecer sangue ou catarro na bosta", "A vaca ficar fraca ou de olho fundo"],
+    impacto: "Diarreia desidrata a vaca e derruba o leite em poucos dias.",
+  },
+  pasto: {
+    situacao: "atencao", nota: 55, resumo: "O capim está baixo e com falhas. Deixe o pasto descansar antes de voltar o gado.",
+    indicios: [
+      { titulo: "Capim rapado", explicacao: "O gado está comendo mais rápido do que o capim cresce.", gravidade: "moderada" },
+      { titulo: "Chão descoberto", explicacao: "Onde não tem capim entra mato e a chuva leva a terra boa.", gravidade: "moderada" },
+    ],
+    recomenda_tecnico: true, profissional: "agronomo", urgencia: "media",
+    proximos_passos: ["Tire o gado e deixe o pasto descansar", "Faça a análise de solo deste pasto", "Use a triagem do pasto no app para a nota completa"],
+    sinais_alerta: ["Aparecer erosão ou valeta", "O capim não rebrotar depois da chuva"],
+    impacto: "Pasto fraco faz a vaca depender mais de ração, que é o maior custo do litro.",
+  },
+  outro: {
+    situacao: "atencao", resumo: "Não consegui ligar esta foto a um problema claro. Conte em uma frase o que está acontecendo.",
+    indicios: [], recomenda_tecnico: false, profissional: "nenhum", urgencia: "baixa",
+    proximos_passos: ["Mande outra foto mais perto do que te preocupa", "Escreva junto da foto o que você está vendo"],
+    sinais_alerta: [], impacto: null,
+  },
+};
+
+/** Análise por foto pronta (modo demonstração): escolhe pelo tipo ou pela frase do produtor. */
+export function analiseFotoDemo(tipo: TipoFoto | "auto", descricao?: string | null): RespostaIA {
+  const t = tipo === "auto" ? adivinharTipo(descricao) : tipo;
+  const d = DEMOS[t];
+  return {
+    ...d,
+    tipo: t,
+    fotos_adequadas: true,
+    problema_fotos: null,
+    resumo: `${d.resumo} ${MARCA_DEMO}`,
+    confianca: "baixa",
+    motivo_confianca: "Demonstração: resultado pronto, a foto não foi analisada pela IA.",
   };
 }

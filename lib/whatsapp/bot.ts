@@ -1,6 +1,6 @@
 import "server-only";
 /**
- * Lógica do bot do CowLOW, usada pelo WhatsApp (app/api/whatsapp) e pelo Telegram (app/api/telegram),
+ * Lógica do bot do LacZap, usada pelo WhatsApp (app/api/whatsapp) e pelo Telegram (app/api/telegram),
  * chamada depois de responder 200 ao webhook.
  * Sem login no chat: usa a service role e SEMPRE filtra pelo usuário ligado ao número/conta.
  * O que muda de um canal para outro (envio, áudio, coluna do vínculo, textos) fica em `CanalBot`.
@@ -10,9 +10,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { dbAdmin } from "../servidor";
 import { transcreverAudio } from "../gemini";
 import { responderAssistente } from "../assistente";
+import { analisarFotos, iaDisponivel, type Imagem } from "../analise-ia";
+import { textoAnaliseChat } from "../analise";
 import { resumir, semanas } from "../calculos";
 import type { LancamentoInterpretado } from "../interpretar";
-import type { Lancamento } from "../tipos";
+import type { Lancamento, ResultadoTriagem } from "../tipos";
 import { baixarMidia, chaveRemetente, enviarBotoes, enviarTexto, mascarar, type MensagemRecebida, type Remetente } from "./meta";
 import { aplicarCorrecao, decidirIntencao, recalcularFaltando, textoCusto, textoEntendido, TEXTO_MENU } from "./intencao";
 
@@ -22,10 +24,7 @@ const BOTOES_CONFIRMAR = [
   { id: "sim", titulo: "Sim, salvar" },
   { id: "nao", titulo: "Não" },
 ];
-const BOTOES_MENU = [
-  { id: "custo", titulo: "Ver custo" },
-  { id: "tecnico", titulo: "Pedir técnico" },
-];
+const BOTOES_MENU = [{ id: "custo", titulo: "Ver custo" }];
 
 /** Agora no horário de Brasília/Teresina (UTC-3), como Date "local" — o servidor da Vercel roda em UTC. */
 export function agoraBrasil(base = new Date()): Date {
@@ -128,13 +127,13 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
 
   // ---------- o que disse ----------
   let texto = m.texto ?? "";
-  if (m.tipo === "imagem")
-    return responder(c, usuario
-      ? "Recebi a foto. A análise do pasto é feita no app, na aba *Pasto*, com 2 a 4 fotos e umas perguntas rápidas. Assim eu consigo dizer com mais segurança o que pode estar acontecendo."
-      : `Olá! Para usar o CowLOW, ${pedirConexao(c)}`);
-  if (m.tipo === "outro") return responder(c, "Por enquanto eu entendo texto e áudio. Mande MENU para ver o que posso fazer.");
+  if (m.tipo === "imagem") {
+    if (!usuario) return responder(c, `Olá! Para usar o LacZap, ${pedirConexao(c)}`);
+    return analisarFotoDoChat(c, m, usuario.id, chaveUso);
+  }
+  if (m.tipo === "outro") return responder(c, "Por enquanto eu entendo texto, áudio e foto. Mande MENU para ver o que posso fazer.");
   if (m.tipo === "audio") {
-    if (!usuario) return responder(c, `Olá! Para usar o CowLOW, ${pedirConexao(c)}`);
+    if (!usuario) return responder(c, `Olá! Para usar o LacZap, ${pedirConexao(c)}`);
     if (!process.env.GEMINI_API_KEY || !m.audioId) return responder(c, "Ainda não consigo ouvir áudio. Escreva, por exemplo: tirei 172 litros hoje.");
     await canal.digitando?.(m.remetente).catch(() => undefined);
     try {
@@ -146,7 +145,7 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
     if (!texto) return responder(c, "Não ouvi nenhuma fala nesse áudio. Pode mandar de novo?");
     c.prefixo = `Ouvi: "${texto}"\n\n`;
   }
-  if (m.tipo === "botao" && m.botaoId) texto = { sim: "sim", nao: "não", custo: "custo", tecnico: "técnico", menu: "menu" }[m.botaoId] ?? texto;
+  if (m.tipo === "botao" && m.botaoId) texto = { sim: "sim", nao: "não", custo: "custo", menu: "menu" }[m.botaoId] ?? texto;
   texto = texto.slice(0, 1000);
 
   const agora = agoraBrasil();
@@ -156,7 +155,7 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
   if (!usuario) {
     const intencao = decidirIntencao(texto, { temPendente: false, hoje: agora });
     if (intencao.tipo !== "codigo")
-      return responder(c, `Olá! Eu sou o CowLOW. Para começar, abra o app, vá em *Propriedade e conta*, toque em *Conectar ${canal.rotulo}* e mande aqui o código de 6 números.`);
+      return responder(c, `Olá! Eu sou o LacZap. Para começar, abra o app, vá em *Propriedade e conta*, toque em *Conectar ${canal.rotulo}* e mande aqui o código de 6 números.`);
     if ((await contarUso(db, chaveUso, "codigo_errado", 3600_000)) >= LIMITE_CODIGOS_ERRADOS_HORA)
       return responder(c, "Muitos códigos errados. Espere uma hora e gere um código novo no app.");
     const { data: cod } = await db.from("whatsapp_codigos").select("usuario_id").eq("codigo", intencao.codigo).gt("expira_em", new Date().toISOString()).maybeSingle();
@@ -216,15 +215,7 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
         mes = ls.filter((l) => l.data >= iniAnt && l.data < inicioMes);
         nomeMes = MESES[ant.getMonth()];
       }
-      return responderComBotoes(c, textoCusto(resumir(mes, ref), nomeMes, semanas(ls, ref, hoje).slice(0, 4)), [{ id: "tecnico", titulo: "Pedir técnico" }, { id: "menu", titulo: "Menu" }]);
-    }
-    case "tecnico": {
-      if (!prop) return semPropriedade();
-      const { data: aberta } = await db.from("visitas").select("id,status").eq("propriedade_id", prop.id).in("status", ["solicitada", "agendada"]).limit(1).maybeSingle();
-      if (aberta) return responder(c, `Você já tem um pedido de técnico ${aberta.status === "agendada" ? "agendado" : "aguardando a equipe"}. Acompanhe na aba *Técnico* do app.`);
-      const { error } = await db.from("visitas").insert({ propriedade_id: prop.id, status: "solicitada", motivo: `Pedido pelo ${canal.rotulo}` });
-      if (error) throw error;
-      return responder(c, "Pedido de técnico feito. A equipe vai escolher o técnico e a data e você acompanha na aba *Técnico* do app. Se quiser, conte aqui o que está acontecendo.");
+      return responderComBotoes(c, textoCusto(resumir(mes, ref), nomeMes, semanas(ls, ref, hoje).slice(0, 4)), [{ id: "menu", titulo: "Menu" }]);
     }
     case "confirmar": {
       if (!pendente || !prop) return prop ? responder(c, "Não tenho nenhum registro esperando confirmação.") : semPropriedade();
@@ -265,8 +256,63 @@ async function tratar(c: Contexto, m: MensagemRecebida) {
       await canal.digitando?.(m.remetente).catch(() => undefined);
       const { data: ultima } = await db.from("conversas").select("id").eq("usuario_id", usuario.id).order("atualizado_em", { ascending: false }).limit(1).maybeSingle();
       const r = await responderAssistente({ db, usuarioId: usuario.id, nome: usuario.nome, mensagem: intencao.texto, conversa_id: ultima?.id ?? null, canal: canal.nome });
-      if (r.sugerir_tecnico) return responderComBotoes(c, r.resposta, [{ id: "tecnico", titulo: "Pedir técnico" }]);
       return responder(c, r.resposta);
     }
+  }
+}
+
+/**
+ * Foto recebida no chat: a IA descobre o que é (vaca, úbere, ferida, carrapato, cocho, silagem, fezes, pasto)
+ * e responde com o semáforo, o que viu e o que fazer. O texto junto da foto vira contexto.
+ * A análise fica no histórico do app (Analisar foto), com a foto.
+ */
+async function analisarFotoDoChat(c: Contexto, m: MensagemRecebida, usuarioId: string, chaveUso: string) {
+  const { db, canal } = c;
+  if (!m.midiaId) return responder(c, "Não consegui abrir essa foto. Pode mandar de novo?");
+  if (!iaDisponivel()) return responder(c, "Ainda não consigo analisar fotos por aqui. Use *Analisar foto* no app.");
+  if ((await contarUso(db, chaveUso, "pergunta", 86_400_000)) >= LIMITE_PERGUNTAS_DIA)
+    return responder(c, "Hoje você já mandou muitas fotos e perguntas. Amanhã eu analiso mais. Para registrar leite e gastos, pode continuar mandando.");
+  await db.from("whatsapp_uso").insert({ remetente: chaveUso, tipo: "pergunta" });
+
+  await responder(c, "📷 Recebi a foto. Estou olhando, leva uns segundos...");
+  await canal.digitando?.(m.remetente).catch(() => undefined);
+
+  let imagem: Imagem;
+  try {
+    imagem = await canal.baixarMidia(m.midiaId);
+  } catch (e) {
+    console.error(`${log(c)} não baixei a foto`, e);
+    return responder(c, "Não consegui baixar essa foto. Pode mandar de novo?");
+  }
+  if (!imagem.mime.startsWith("image/")) imagem = { ...imagem, mime: "image/jpeg" };
+
+  const { data: prop } = await db.from("propriedades").select("id,municipio").eq("produtor_id", usuarioId).order("criado_em").limit(1).maybeSingle();
+  const legenda = m.legenda?.trim().slice(0, 500) || null;
+  let r: ResultadoTriagem;
+  try {
+    r = await analisarFotos({ imagens: [imagem], tipo: "auto", descricao: legenda, contexto: prop?.municipio ? `Município: ${prop.municipio}.` : "" });
+  } catch (e) {
+    console.error(`${log(c)} análise da foto falhou`, e);
+    return responder(c, "Não consegui analisar a foto agora. Tente de novo em 1 minuto ou use *Analisar foto* no app.");
+  }
+  console.log(`${log(c)} foto analisada: ${r.tipo} / ${r.situacao}`);
+  if (prop && r.fotos_adequadas) await salvarAnalise(db, usuarioId, prop.id, imagem, legenda, r, canal.nome);
+
+  return responder(c, textoAnaliseChat(r));
+}
+
+/** Guarda a foto no bucket e a análise no histórico. Se a tabela ainda não existe, só avisa no log. */
+async function salvarAnalise(db: SupabaseClient, usuarioId: string, propriedadeId: string, imagem: Imagem, descricao: string | null, r: ResultadoTriagem, origem: CanalBot["nome"]) {
+  try {
+    const ext = imagem.mime === "image/png" ? "png" : imagem.mime === "image/webp" ? "webp" : "jpg";
+    const caminho = `${usuarioId}/analises/${Date.now()}-${origem}.${ext}`;
+    const { error: e1 } = await db.storage.from("fotos").upload(caminho, Buffer.from(imagem.base64, "base64"), { contentType: imagem.mime, upsert: false });
+    if (e1) console.error(`[${origem}] foto não guardada: ${e1.message}`);
+    const { error: e2 } = await db.from("analises_foto").insert({
+      propriedade_id: propriedadeId, tipo: r.tipo ?? "outro", foto_urls: e1 ? [] : [caminho], descricao, resultado: r, origem,
+    });
+    if (e2) console.error(`[${origem}] análise não guardada (${e2.code}): ${e2.message}. Rodou supabase/analise-foto.sql?`);
+  } catch (e) {
+    console.error(`[${origem}] erro ao guardar a análise`, e);
   }
 }

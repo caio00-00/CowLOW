@@ -12,7 +12,6 @@ export default function Raiz() {
   useEffect(() => {
     if (carregando || !supabaseConfigurado()) return;
     if (!sessao) router.replace("/entrar");
-    else if (perfil?.papel === "tecnico") router.replace("/tecnico");
     else if (perfil?.papel === "admin") router.replace("/admin");
     else if (perfil) router.replace("/produtor");
   }, [carregando, sessao, perfil, router]);

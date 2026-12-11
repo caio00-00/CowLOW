@@ -31,6 +31,10 @@ describe("Telegram: lerMensagem", () => {
   });
   it("foto vira imagem; grupos e avisos estranhos são ignorados", () => {
     expect(lerMensagem({ update_id: 14, message: { chat: privado, photo: [{}] } })?.tipo).toBe("imagem");
+    expect(lerMensagem({ update_id: 16, message: { chat: privado, photo: [{ file_id: "pq" }, { file_id: "grande" }], caption: "olha o carrapato" } }))
+      .toMatchObject({ tipo: "imagem", midiaId: "grande", legenda: "olha o carrapato" });
+    expect(lerMensagem({ update_id: 17, message: { chat: privado, document: { file_id: "doc", mime_type: "image/jpeg" } } }))
+      .toMatchObject({ tipo: "imagem", midiaId: "doc" });
     expect(lerMensagem({ update_id: 15, message: { chat: { id: -1, type: "group" }, text: "oi" } })).toBeNull();
     expect(lerMensagem({ foo: 1 })).toBeNull();
   });

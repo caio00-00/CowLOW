@@ -1,5 +1,5 @@
 -- =====================================================================
--- CowLOW — esquema do banco (Supabase / Postgres)
+-- LacZap — esquema do banco (Supabase / Postgres)
 -- Rode este arquivo inteiro no SQL Editor do Supabase (uma vez).
 -- 8 tabelas do MVP + regras de acesso (RLS) + buckets privados de fotos e laudos.
 -- =====================================================================

@@ -1,11 +1,12 @@
 import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
 import { chamarIAJSON, ErroHttp, respostaErro, usuarioDaRequisicao } from "@/lib/servidor";
-import { SCHEMA_TRIAGEM, SISTEMA_TRIAGEM } from "@/lib/prompts/triagem";
+import { SCHEMA_ANALISE, SISTEMA_TRIAGEM } from "@/lib/prompts/triagem";
+import { normalizar, notaPasto, RespostaIA } from "@/lib/analise";
 import { PERGUNTAS_TRIAGEM } from "@/lib/perguntas";
 import { traduzirErro } from "@/lib/erros";
 import { demoDeReserva, modoDemo, triagemDemo } from "@/lib/demo";
-import { AVISO_LABORATORIO, type ResultadoTriagem } from "@/lib/tipos";
+import type { ResultadoTriagem } from "@/lib/tipos";
 
 export const maxDuration = 120;
 
@@ -13,19 +14,6 @@ const Corpo = z.object({
   pasto_id: z.string().uuid(),
   fotos: z.array(z.string().min(1).max(300)).min(2).max(4),
   respostas: z.record(z.string(), z.string().max(200)),
-});
-
-const Resultado = z.object({
-  fotos_adequadas: z.boolean(),
-  problema_fotos: z.string().nullable(),
-  resumo: z.string(),
-  indicios: z.array(z.object({ titulo: z.string(), explicacao: z.string() })),
-  confianca: z.enum(["baixa", "media", "alta"]),
-  motivo_confianca: z.string(),
-  recomenda_tecnico: z.boolean(),
-  urgencia: z.enum(["baixa", "media", "alta"]),
-  proximos_passos: z.array(z.string()),
-  aviso: z.string(),
 });
 
 export async function POST(req: Request) {
@@ -47,6 +35,7 @@ export async function POST(req: Request) {
       .single();
     if (e1) throw new ErroHttp(400, traduzirErro(e1));
 
+    const pelaResposta = notaPasto(respostas);
     const chamar = async () => {
       // baixa as fotos do bucket privado (como o usuário) e manda para a IA
       const imagens: Anthropic.Beta.BetaContentBlockParam[] = [];
@@ -66,7 +55,7 @@ export async function POST(req: Request) {
       const bruto = await chamarIAJSON({
         system: SISTEMA_TRIAGEM,
         effort: "medium",
-        schema: SCHEMA_TRIAGEM as unknown as Record<string, unknown>,
+        schema: SCHEMA_ANALISE as unknown as Record<string, unknown>,
         messages: [
           {
             role: "user",
@@ -77,7 +66,8 @@ export async function POST(req: Request) {
                 text:
                   `Pasto: ${pasto.nome}${pasto.tipo_capim ? ` (capim: ${pasto.tipo_capim})` : ""}${pasto.area_ha ? `, ${pasto.area_ha} ha` : ""}.\n` +
                   `Município: ${prop?.municipio ?? "não informado"}. Mês atual: ${new Date().toLocaleDateString("pt-BR", { month: "long" })}.\n\n` +
-                  `Respostas do produtor:\n${textoRespostas || "(sem respostas)"}\n\nFaça a triagem.`,
+                  `Respostas do produtor:\n${textoRespostas || "(sem respostas)"}\n\n` +
+                  `Nota pelas respostas: ${pelaResposta.nota}/100${pelaResposta.motivos.length ? ` (pesou: ${pelaResposta.motivos.slice(0, 4).map((m) => m.texto).join(", ")})` : ""}.\n\nFaça a triagem.`,
               },
             ],
           },
@@ -96,14 +86,10 @@ export async function POST(req: Request) {
       }
     } else bruto = await chamar();
 
-    const validado = Resultado.safeParse(bruto);
+    const validado = RespostaIA.safeParse(bruto);
     if (!validado.success) throw new ErroHttp(502, "A IA respondeu de forma incompleta. Tente de novo.");
-    const resultado: ResultadoTriagem = {
-      ...validado.data,
-      aviso: AVISO_LABORATORIO, // frase obrigatória, sempre a mesma
-      // regra do documento: confiança baixa → sempre recomenda técnico
-      recomenda_tecnico: validado.data.recomenda_tecnico || validado.data.confianca === "baixa",
-    };
+    // travas do app: aviso fixo, confiança baixa ou sinal grave → técnico, nota = respostas + fotos
+    const resultado: ResultadoTriagem = normalizar(validado.data, { tipo: "pasto", notaRespostas: pelaResposta.nota });
 
     const { data: final, error: e2 } = await db.from("triagens").update({ resultado }).eq("id", triagem.id).select().single();
     if (e2) throw new ErroHttp(400, traduzirErro(e2));

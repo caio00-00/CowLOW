@@ -1,5 +1,5 @@
 -- =====================================================================
--- CowLOW: bot de Telegram (rode DEPOIS de whatsapp.sql, no SQL Editor do Supabase)
+-- LacZap: bot de Telegram (rode DEPOIS de whatsapp.sql, no SQL Editor do Supabase)
 -- Pode rodar mais de uma vez sem problema.
 -- O Telegram usa as mesmas tabelas do bot do WhatsApp (códigos, eventos, pendentes, uso);
 -- aqui só entram o vínculo na conta e a origem 'telegram' nos lançamentos.

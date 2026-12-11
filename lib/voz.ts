@@ -53,7 +53,7 @@ function erroDeRede(): string {
     case "opera":
     case "samsung":
     case "edge-android":
-      return "Este navegador não tem o serviço de voz. Abra o CowLOW no Google Chrome (ou instale o app pelo Chrome) para falar. Enquanto isso, digite abaixo.";
+      return "Este navegador não tem o serviço de voz. Abra o LacZap no Google Chrome (ou instale o app pelo Chrome) para falar. Enquanto isso, digite abaixo.";
     case "ios":
       return "No iPhone, ative a Siri e o Ditado em Ajustes > Geral > Teclado e tente de novo. Enquanto isso, digite abaixo.";
     default:
@@ -174,7 +174,7 @@ export function useVoz(aoTerminar: (texto: string) => void) {
     }
     if (!criarReconhecedor()) {
       setErro(navegador() === "firefox"
-        ? "O Firefox não reconhece voz. Abra o CowLOW no Google Chrome ou digite abaixo."
+        ? "O Firefox não reconhece voz. Abra o LacZap no Google Chrome ou digite abaixo."
         : "Este navegador não reconhece voz. Use o Google Chrome ou digite abaixo.");
       return;
     }

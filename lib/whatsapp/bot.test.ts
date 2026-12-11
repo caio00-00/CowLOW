@@ -151,13 +151,10 @@ describe("roteiro da demo no WhatsApp", () => {
     expect(enviados).toHaveLength(1);
   });
 
-  it("técnico abre um pedido só uma vez; pergunta vai ao assistente; SAIR desconecta", async () => {
+  it("não abre pedido de técnico; pergunta vai ao assistente; SAIR desconecta", async () => {
     tabelas.usuarios[0].whatsapp_id = "BR.1";
     await processarMensagem(texto("técnico"));
-    expect(tabelas.visitas).toHaveLength(1);
-    await processarMensagem(texto("técnico"));
-    expect(tabelas.visitas).toHaveLength(1);
-    expect(ultima()).toContain("já tem um pedido");
+    expect(tabelas.visitas).toHaveLength(0);
     await processarMensagem(texto("Como melhorar meu pasto?"));
     expect(ultima()).toBe("Resposta do assistente.");
     await processarMensagem(texto("sair"));

@@ -51,7 +51,7 @@ describe("intenção", () => {
   it("código de 6 números", () => expect(decidirIntencao("123 456", sem)).toEqual({ tipo: "codigo", codigo: "123456" }));
   it("comandos", () => {
     expect(decidirIntencao("MENU", sem).tipo).toBe("menu");
-    expect(decidirIntencao("Técnico", sem).tipo).toBe("tecnico");
+    expect(decidirIntencao("Técnico", sem).tipo).toBe("pergunta");
     expect(decidirIntencao("sair", sem).tipo).toBe("sair");
     expect(decidirIntencao("CUSTO", sem).tipo).toBe("custo");
   });

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
-  ArrowRight, Beef, ChevronLeft, Clock, Coins, ChevronRight, CircleAlert, CircleCheck, House, Lightbulb, Milk, Mic, Tag, TrendingDown, TrendingUp, Wheat,
+  ArrowRight, Beef, Camera, ChevronLeft, Clock, Coins, ChevronRight, CircleAlert, CircleCheck, House, Lightbulb, Milk, Mic, Tag, TrendingDown, TrendingUp, Wheat,
 } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
 import { Aviso, Selo, cascata } from "@/components/ui";
@@ -199,6 +199,11 @@ export default function Inicio() {
       <Link href="/produtor/registrar" className="botao entrada min-h-[4.5rem] w-full text-xl" style={cascata(5)}>
         <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/20"><Mic className="h-6 w-6" /></span>
         Falar um registro
+      </Link>
+
+      <Link href="/produtor/foto" className="botao-escuro entrada min-h-[4.5rem] w-full text-xl" style={cascata(5)}>
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15"><Camera className="h-6 w-6" /></span>
+        Analisar uma foto
       </Link>
 
       {r.gastos > 0 && (

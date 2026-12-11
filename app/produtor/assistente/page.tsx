@@ -20,7 +20,8 @@ function Chat() {
   const { online, sessao } = useSessao();
   const [conversaId, setConversaId] = useState<string | null>(null);
   const [msgs, setMsgs] = useState<(MensagemChat & { tecnico?: boolean })[]>([]);
-  const [texto, setTexto] = useState("");
+  // vindo de uma análise por foto: a pergunta já chega escrita, o produtor só toca em enviar
+  const [texto, setTexto] = useState(() => (params.get("pergunta") ?? "").slice(0, 600));
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const fim = useRef<HTMLDivElement>(null);
@@ -92,7 +93,7 @@ function Chat() {
             <div className="cartao entrada flex items-start gap-3">
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-creme-100"><Simbolo className="h-9" /></span>
               <p className="text-base leading-relaxed text-mata-900/75">
-                Tiro dúvidas sobre pasto, solo, alimentação do rebanho e custos. Não substituo o técnico: quando for preciso, eu aviso.
+                Tiro dúvidas sobre pasto, solo, alimentação do rebanho e custos. Não substituo o técnico nem o veterinário: quando for preciso, eu aviso.
               </p>
             </div>
             <p className="flex items-center gap-2 px-1 font-extrabold"><Sparkles className="h-5 w-5 text-pasto-600" /> Perguntas comuns</p>
@@ -121,9 +122,9 @@ function Chat() {
                 )}
                 {m.texto}
                 {m.tecnico && (
-                  <Link href="/produtor/tecnico" className="mt-3 flex items-center justify-center gap-2 rounded-2xl bg-terra-100 px-3 py-2.5 font-bold text-terra-700 transition active:scale-95">
-                    <UserRoundCheck className="h-5 w-5" /> Pedir visita de técnico
-                  </Link>
+                  <span className="mt-3 flex items-center gap-2 rounded-2xl bg-terra-100 px-3 py-2.5 text-base font-bold text-terra-700">
+                    <UserRoundCheck className="h-5 w-5 shrink-0" /> Vale chamar um técnico ou veterinário de confiança.
+                  </span>
                 )}
               </div>
             </div>

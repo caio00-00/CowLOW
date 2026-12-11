@@ -13,6 +13,7 @@ const enviados: string[] = [];
 /** Fake mínimo do cliente Supabase (só o que o bot usa). */
 function fakeDb() {
   return {
+    storage: { from: () => ({ upload: async () => ({ error: null }) }) },
     from(t: string) {
       tabelas[t] ??= [];
       const filtros: ((l: Linha) => boolean)[] = [];
@@ -131,14 +132,34 @@ describe("roteiro da demo no Telegram", () => {
     expect(ultima()).toContain("Custo do litro");
   });
 
-  it("técnico, pergunta ao assistente e /sair", async () => {
+  it("não abre pedido de técnico; pergunta vai ao assistente; /sair desconecta", async () => {
     tabelas.usuarios[0].telegram_id = "777";
     await processarTelegram(texto("/tecnico"));
-    expect(tabelas.visitas[0]).toMatchObject({ motivo: "Pedido pelo Telegram" });
+    expect(tabelas.visitas).toHaveLength(0);
     await processarTelegram(texto("Como melhorar meu pasto?"));
     expect(ultima()).toBe("Resposta do assistente.");
     await processarTelegram(texto("/sair"));
     expect(tabelas.usuarios[0].telegram_id).toBeNull();
+  });
+
+  it("foto com legenda → semáforo, o que fazer e o aviso de chamar o veterinário (só texto), fica no histórico", async () => {
+    process.env.MODO_DEMO = "1";
+    tabelas.usuarios[0].telegram_id = "777";
+    await processarTelegram(msg({ photo: [{ file_id: "P0" }, { file_id: "P1" }], caption: "o teto da Mimosa está inchado" }));
+    expect(enviados[0]).toContain("Recebi a foto");
+    expect(enviados[1]).toContain("🔴 *Problema* · Úbere e tetos");
+    expect(enviados[1]).toContain("*Faça agora:*");
+    expect(enviados[1]).toContain("*Chame o veterinário na hora se:*");
+    expect(enviados[1]).toContain("🩺 *Chame um veterinário");
+    expect(enviados).toHaveLength(2);
+    expect(tabelas.analises_foto[0]).toMatchObject({ tipo: "ubere", origem: "telegram", descricao: "o teto da Mimosa está inchado" });
+    expect((tabelas.analises_foto[0].foto_urls as string[])[0]).toMatch(/^u1\/analises\/.+-telegram\.jpg$/);
+    delete process.env.MODO_DEMO;
+  });
+
+  it("foto sem conta conectada pede o código", async () => {
+    await processarTelegram(msg({ photo: [{ file_id: "P0" }] }));
+    expect(ultima()).toContain("Conectar Telegram");
   });
 
   it("aviso repetido pelo Telegram é ignorado", async () => {

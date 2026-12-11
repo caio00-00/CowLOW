@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { configurado, lerMensagem, segredoValido } from "@/lib/telegram/api";
 import { processarTelegram } from "@/lib/telegram/bot";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 /** Mensagens do bot no Telegram (webhook). Responde 200 na hora (o Telegram reenvia se demorar) e processa depois. */
 export async function POST(req: Request) {
@@ -35,5 +35,5 @@ export async function POST(req: Request) {
 
 /** Abrir no navegador só confirma que a rota existe (o Telegram usa o POST). */
 export function GET() {
-  return new Response(configurado() ? "CowLOW Telegram: ok" : "CowLOW Telegram: faltam TELEGRAM_BOT_TOKEN ou TELEGRAM_WEBHOOK_SECRET", { status: 200 });
+  return new Response(configurado() ? "LacZap Telegram: ok" : "LacZap Telegram: faltam TELEGRAM_BOT_TOKEN ou TELEGRAM_WEBHOOK_SECRET", { status: 200 });
 }

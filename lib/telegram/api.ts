@@ -73,7 +73,13 @@ export function lerMensagem(payload: unknown): MensagemTelegram | null {
   if (texto) return { ...base, tipo: "texto", texto: traduzirComando(texto) };
   const audio = txt(obj(m.voice).file_id) ?? txt(obj(m.audio).file_id);
   if (audio) return { ...base, tipo: "audio", audioId: audio };
-  if (m.photo) return { ...base, tipo: "imagem" };
+  // foto: o Telegram manda vários tamanhos; o último é o maior
+  const fotos = Array.isArray(m.photo) ? m.photo.map(obj) : [];
+  const legenda = txt(m.caption);
+  if (fotos.length) return { ...base, tipo: "imagem", midiaId: txt(fotos[fotos.length - 1].file_id), legenda };
+  // foto mandada "como arquivo" (sem compressão)
+  const doc = obj(m.document);
+  if (/^image\//.test(txt(doc.mime_type) ?? "")) return { ...base, tipo: "imagem", midiaId: txt(doc.file_id), legenda };
   return { ...base, tipo: "outro" };
 }
 
@@ -138,17 +144,19 @@ export function digitando(para: Remetente) {
   return chamar("sendChatAction", { chat_id: chatDe(para), action: "typing" });
 }
 
-/** Baixa uma nota de voz: o file_id vira um caminho (getFile) e o arquivo é baixado com o token. */
+/** Baixa uma nota de voz ou foto: o file_id vira um caminho (getFile) e o arquivo é baixado com o token. */
 export async function baixarMidia(fileId: string): Promise<{ mime: string; base64: string }> {
   const f = await chamar("getFile", { file_id: fileId });
   const caminho = txt(f.file_path);
   if (!caminho) throw new Error("Telegram não devolveu o caminho do arquivo.");
   const arq = await fetch(`https://api.telegram.org/file/bot${process.env.TELEGRAM_BOT_TOKEN}/${caminho}`, { signal: AbortSignal.timeout(20_000) });
-  if (!arq.ok) throw new Error(`Falha ao baixar o áudio (${arq.status}).`);
+  if (!arq.ok) throw new Error(`Falha ao baixar o arquivo (${arq.status}).`);
   const bytes = Buffer.from(await arq.arrayBuffer());
-  if (bytes.length > 15 * 1024 * 1024) throw new Error("Áudio grande demais.");
+  if (bytes.length > 15 * 1024 * 1024) throw new Error("Arquivo grande demais.");
   // notas de voz do Telegram são OGG/Opus; o servidor de arquivos costuma mandar application/octet-stream
   const ext = caminho.split(".").pop()?.toLowerCase();
-  const mime = ext === "mp3" ? "audio/mpeg" : ext === "m4a" ? "audio/mp4" : ext === "wav" ? "audio/wav" : "audio/ogg";
+  const mime =
+    ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : ext === "webp" ? "image/webp"
+    : ext === "mp3" ? "audio/mpeg" : ext === "m4a" ? "audio/mp4" : ext === "wav" ? "audio/wav" : "audio/ogg";
   return { mime, base64: bytes.toString("base64") };
 }

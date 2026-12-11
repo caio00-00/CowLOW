@@ -1,5 +1,5 @@
 -- =====================================================================
--- CowLOW: bot de WhatsApp (rode DEPOIS de schema.sql, no SQL Editor do Supabase)
+-- LacZap: bot de WhatsApp (rode DEPOIS de schema.sql, no SQL Editor do Supabase)
 -- Pode rodar mais de uma vez sem problema.
 -- As tabelas whatsapp_* não têm política de acesso: só o servidor (service role) lê e grava.
 -- =====================================================================

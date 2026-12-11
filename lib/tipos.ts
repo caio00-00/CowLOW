@@ -74,17 +74,71 @@ export interface Lancamento {
   sync_id: string;
 }
 
+/** O que a foto mostra. A IA detecta sozinha quando o produtor escolhe "automático". */
+export type TipoFoto = "pasto" | "vaca" | "ubere" | "ferimento" | "parasitas" | "cocho_agua" | "alimento" | "fezes" | "outro";
+export const TIPOS_FOTO: TipoFoto[] = ["pasto", "vaca", "ubere", "ferimento", "parasitas", "cocho_agua", "alimento", "fezes", "outro"];
+export const NOME_TIPO_FOTO: Record<TipoFoto, string> = {
+  pasto: "Pasto e capim",
+  vaca: "Vaca (corpo e saúde)",
+  ubere: "Úbere e tetos",
+  ferimento: "Ferida, casco ou manqueira",
+  parasitas: "Carrapato, berne e mosca",
+  cocho_agua: "Cocho, sal e água",
+  alimento: "Silagem, ração e volumoso",
+  fezes: "Fezes (bosta)",
+  outro: "Outra situação",
+};
+
+/** Semáforo do resultado: verde, amarelo ou vermelho. */
+export type Situacao = "bom" | "atencao" | "problema";
+export type Gravidade = "leve" | "moderada" | "grave";
+export type Profissional = "agronomo" | "veterinario" | "nenhum";
+
+export interface Indicio {
+  titulo: string;
+  explicacao: string;
+  /** análises antigas não têm */
+  gravidade?: Gravidade;
+}
+
+/**
+ * Resultado da análise por foto (triagem de pasto ou foto de outra situação).
+ * Os campos opcionais vieram com a análise ampliada; triagens antigas só têm os obrigatórios.
+ */
 export interface ResultadoTriagem {
   fotos_adequadas: boolean;
   problema_fotos: string | null;
   resumo: string;
-  indicios: { titulo: string; explicacao: string }[];
+  indicios: Indicio[];
   confianca: "baixa" | "media" | "alta";
   motivo_confianca: string;
   recomenda_tecnico: boolean;
   urgencia: "baixa" | "media" | "alta";
   proximos_passos: string[];
   aviso: string;
+  tipo?: TipoFoto;
+  situacao?: Situacao;
+  /** nota de 0 a 100 (pasto: questionário + o que a foto mostrou) */
+  nota?: number | null;
+  /** escala própria do tipo, ex.: escore de condição corporal 2,5 de 5 */
+  escore?: { valor: number; maximo: number; rotulo: string } | null;
+  /** "chame já se..." */
+  sinais_alerta?: string[];
+  /** por que isso pesa no leite e no bolso */
+  impacto?: string;
+  profissional?: Profissional;
+}
+
+/** Análise de uma foto que não é a triagem de um pasto (vaca, úbere, cocho...), feita no app ou no chat. */
+export interface AnaliseFoto {
+  id: string;
+  propriedade_id: string;
+  tipo: TipoFoto;
+  foto_urls: string[];
+  descricao: string | null;
+  resultado: ResultadoTriagem | null;
+  origem: "app" | "whatsapp" | "telegram";
+  data: string;
 }
 
 export interface Triagem {
@@ -96,30 +150,6 @@ export interface Triagem {
   data: string;
 }
 
-export type StatusVisita = "solicitada" | "agendada" | "realizada" | "cancelada";
-
-export const NOME_STATUS: Record<StatusVisita, string> = {
-  solicitada: "Solicitada",
-  agendada: "Agendada",
-  realizada: "Realizada",
-  cancelada: "Cancelada",
-};
-
-export interface Visita {
-  id: string;
-  propriedade_id: string;
-  pasto_id: string | null;
-  triagem_id: string | null;
-  tecnico_id: string | null;
-  status: StatusVisita;
-  motivo: string | null;
-  melhor_dia: string | null;
-  data_agendada: string | null;
-  observacoes: string | null;
-  laudo_url: string | null;
-  criado_em: string;
-}
-
 export interface MensagemChat {
   papel: "produtor" | "assistente";
   texto: string;
@@ -129,4 +159,7 @@ export interface MensagemChat {
 }
 
 export const AVISO_LABORATORIO =
-  "A foto não substitui a análise de solo em laboratório nem a visita de um técnico.";
+  "A foto não substitui a análise de solo em laboratório nem a avaliação de um técnico.";
+export const AVISO_VETERINARIO =
+  "A foto não substitui o exame do veterinário. Remédio e dose, só com receita dele.";
+export const AVISO_GERAL = "A foto mostra indícios, não dá diagnóstico. Na dúvida, chame o técnico.";

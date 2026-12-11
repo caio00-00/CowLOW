@@ -29,6 +29,10 @@ export interface MensagemRecebida {
   texto: string | null;
   audioId: string | null;
   botaoId: string | null;
+  /** foto: id da mídia no canal (para baixar) */
+  midiaId?: string | null;
+  /** texto escrito junto da foto */
+  legenda?: string | null;
 }
 
 /** Chave estável do remetente: o BSUID quando existe, senão o número. */
@@ -65,7 +69,10 @@ export function lerMensagens(payload: unknown): MensagemRecebida[] {
         } else if (tipo === "button") {
           const b = obj(m.button);
           saida.push({ ...base, tipo: "botao", botaoId: txt(b.payload), texto: txt(b.text) });
-        } else if (tipo === "image") saida.push({ ...base, tipo: "imagem" });
+        } else if (tipo === "image") {
+          const img = obj(m.image);
+          saida.push({ ...base, tipo: "imagem", midiaId: txt(img.id), legenda: txt(img.caption) });
+        }
         else saida.push({ ...base, tipo: "outro" });
       }
     }
@@ -139,7 +146,7 @@ export function enviarBotoes(para: Remetente, texto: string, botoes: { id: strin
   });
 }
 
-/** Baixa um áudio recebido: 1) pega a URL temporária pelo id, 2) baixa com o token. */
+/** Baixa um áudio ou foto recebido: 1) pega a URL temporária pelo id, 2) baixa com o token. */
 export async function baixarMidia(id: string): Promise<{ mime: string; base64: string }> {
   const token = process.env.WHATSAPP_TOKEN;
   if (!token) throw new Error("WHATSAPP_TOKEN não configurado.");
@@ -151,7 +158,7 @@ export async function baixarMidia(id: string): Promise<{ mime: string; base64: s
   const arq = await fetch(url, { headers: auth, signal: AbortSignal.timeout(20_000) });
   if (!arq.ok) throw new Error(`Falha ao baixar a mídia (${arq.status}).`);
   const bytes = Buffer.from(await arq.arrayBuffer());
-  if (bytes.length > 15 * 1024 * 1024) throw new Error("Áudio grande demais.");
+  if (bytes.length > 15 * 1024 * 1024) throw new Error("Arquivo grande demais.");
   return { mime: (mime_type ?? "audio/ogg").split(";")[0].trim(), base64: bytes.toString("base64") };
 }
 

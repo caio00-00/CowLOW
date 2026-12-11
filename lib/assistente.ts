@@ -38,10 +38,9 @@ export async function responderAssistente(p: PedidoAssistente): Promise<{ conver
   if (prop) {
     const desde = new Date();
     desde.setDate(desde.getDate() - 60);
-    const [{ data: lancs }, { data: pastos }, { data: visitas }, { data: lotes }] = await Promise.all([
+    const [{ data: lancs }, { data: pastos }, { data: lotes }] = await Promise.all([
       db.from("lancamentos").select("tipo,categoria,valor,litros,quantidade,unidade,data").eq("propriedade_id", prop.id).gte("data", desde.toISOString().slice(0, 10)),
       db.from("pastos").select("id,nome,tipo_capim,area_ha").eq("propriedade_id", prop.id),
-      db.from("visitas").select("status,motivo,data_agendada").eq("propriedade_id", prop.id).order("criado_em", { ascending: false }).limit(3),
       db.from("lotes").select("nome,categoria,qtd_animais").eq("propriedade_id", prop.id),
     ]);
     const ls = (lancs ?? []).map((l) => ({
@@ -69,8 +68,7 @@ export async function responderAssistente(p: PedidoAssistente): Promise<{ conver
           `gasto ${r$(a.custoPorAnimal)} por animal; ração+volumoso ${r$(a.custoAlimentacaoPorAnimal)} por animal; saldo ${r$(a.saldoPorVaca)} por vaca` +
           `${a.consumo.length ? `; consumo: ${a.consumo.map((c) => `${NOME_CATEGORIA[c.categoria]} ${c.porAnimal.toFixed(1)} ${c.unidade} por animal`).join(", ")}` : ""}.\n`
         : "") +
-      `Pastos: ${(pastos ?? []).map((p) => `${p.nome}${p.tipo_capim ? ` (${p.tipo_capim})` : ""}`).join(", ") || "nenhum"}.\n` +
-      `Pedidos de técnico recentes: ${(visitas ?? []).map((v) => `${v.status}${v.motivo ? ` – ${v.motivo}` : ""}`).join("; ") || "nenhum"}.\n`;
+      `Pastos: ${(pastos ?? []).map((p) => `${p.nome}${p.tipo_capim ? ` (${p.tipo_capim})` : ""}`).join(", ") || "nenhum"}.\n`;
 
     // triagem citada (ou a mais recente)
     const ids = (pastos ?? []).map((p) => p.id);

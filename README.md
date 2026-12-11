@@ -1,8 +1,10 @@
-# CowLOW — MVP
+# LacZap — MVP
 
-App web instalável (PWA) que ajuda o pequeno produtor de leite a **baixar o custo do litro**: registra gastos e produção **por voz** (também sem internet), mostra **custo por litro, lucro e alertas**, faz **triagem do pasto por foto**, permite **pedir um técnico** e tem um **assistente** com limites claros.
+App web instalável (PWA) que ajuda o pequeno produtor de leite a **baixar o custo do litro**: registra gastos e produção **por voz** (também sem internet), mostra **custo por litro, lucro e alertas**, faz **triagem do pasto e análise por foto** (avisa em texto quando é hora de chamar um veterinário ou técnico) e tem um **assistente** com limites claros. O foco é a **gestão**: o app não marca visitas.
 
-Feito a partir do documento de implementação do CowLOW (Vackathon, 9 a 12/12).
+> Nome antigo: CowLOW. O bot do Telegram (@CowLowAppBot) e o endereço https://cow-low.vercel.app continuam com o nome antigo porque dependem de contas externas.
+
+Feito a partir do documento de implementação do LacZap (Vackathon, 9 a 12/12).
 
 ## Stack
 
@@ -17,7 +19,7 @@ Feito a partir do documento de implementação do CowLOW (Vackathon, 9 a 12/12).
 
 ## Como rodar (≈15 minutos)
 
-1. **Supabase**: crie um projeto em supabase.com. No **SQL Editor**, cole e rode `supabase/schema.sql` inteiro (cria as 8 tabelas, as regras de acesso, os gatilhos e os buckets privados `fotos` e `laudos`).
+1. **Supabase**: crie um projeto em supabase.com. No **SQL Editor**, cole e rode `supabase/schema.sql` inteiro (cria as 8 tabelas, as regras de acesso, os gatilhos e os buckets privados `fotos` e `laudos`). As tabelas `visitas` e o bucket `laudos` ficaram do fluxo antigo do técnico: o app não usa mais, mas não precisam ser apagados.
 2. Em **Authentication → Sign In / Providers → Email**, para o hackathon, desligue *Confirm email* (assim o produtor entra logo após criar a conta).
 3. **Chave da Claude API**: crie em console.anthropic.com.
 4. Copie `.env.example` para `.env.local` e preencha as chaves.
@@ -29,26 +31,23 @@ Feito a partir do documento de implementação do CowLOW (Vackathon, 9 a 12/12).
    ```
 6. **Vercel**: importe o repositório, cadastre as mesmas variáveis de ambiente (as sem `NEXT_PUBLIC_` ficam só no servidor) e publique. O PWA e o microfone só funcionam em **HTTPS** (Vercel já é) ou `localhost`.
 
-### Contas de demonstração (`npm run seed`, senha `cowlow123`)
-- `produtor.demo@cowlow.app`: Sítio Boa Vista (fictício), 8 semanas de registros, 2 semanas com prejuízo (o alerta aparece), uma triagem e um pedido de técnico aberto
-- `tecnico.demo@cowlow.app`: painel do técnico
-- `admin.demo@cowlow.app`: painel do administrador (atribuir técnico, conversas, uso)
+### Contas de demonstração (`npm run seed`, senha `cowlow123`, do nome antigo)
+- `produtor.demo@cowlow.app`: Sítio Boa Vista (fictício), 8 semanas de registros, 2 semanas com prejuízo (o alerta aparece) e uma triagem
+- `admin.demo@cowlow.app`: painel do administrador (conversas, usuários, uso)
 
 Para tornar sua própria conta admin: `update public.usuarios set papel='admin' where id = (select id from auth.users where email='SEU_EMAIL');`
 
 ## O que tem em cada tela
 
-**Produtor** (menu inferior com 4 abas e o microfone sempre no meio)
+**Produtor** (menu inferior com 4 abas, Início, Pasto, Foto e Assistente, e o microfone sempre no meio)
 - **Início**: custo por litro do mês, lucro por litro, preço recebido, custo de ração+volumoso por litro, alerta de semana com prejuízo, gastos por categoria, tabela semanal.
 - **Registrar**: fala ou digita ("comprei 10 sacos de ração por 600 reais"), o app mostra o que entendeu (tipo, categoria, valor, litros, data, lote) para **confirmar ou corrigir** antes de salvar. Funciona em modo avião; a barra no topo mostra quantos registros aguardam envio.
-- **Pasto**: lista de pastos → triagem com 2 a 4 fotos + 10 perguntas guiadas → resultado com indícios, **nível de confiança**, próximos passos e a frase fixa de que a foto não substitui o laboratório. Se as fotos não servem, pede novas (a "decisão" do fluxograma).
-- **Técnico**: pedir visita (pasto, motivo, melhor dia), acompanhar status (solicitada → agendada → realizada / cancelada), ver data, técnico, observações e laudo.
-- **Assistente**: chat por voz ou texto com atalhos; responde usando os números do próprio produtor e a última triagem; recusa fora do tema; nunca dá dose; mostra o botão "Pedir técnico" quando a dúvida é séria. Tudo fica gravado em `conversas`.
+- **Pasto**: lista de pastos → triagem com 2 a 4 fotos (de longe, de perto, do chão) + 10 perguntas guiadas → **nota do pasto de 0 a 100** (60% respostas + 40% fotos, com evolução desde a última), semáforo (tudo certo / atenção / problema), indícios com gravidade, **"Faça agora"**, aviso em texto de quando chamar um técnico, **nível de confiança** e a frase fixa de que a foto não substitui o laboratório. Se as fotos não servem, pede novas (a "decisão" do fluxograma).
+- **Foto** (`/produtor/foto`, aba do menu e botão na tela inicial): 1 a 3 fotos de **vaca** (escore de condição corporal 1 a 5), **úbere e tetos** (sinais de mastite), **ferida ou casco** (bicheira, manqueira), **carrapato e mosca**, **cocho, sal e água**, **silagem e ração** (mofo), **fezes** ou pasto. O produtor escolhe o tipo ou deixa a IA descobrir, pode escrever o que está acontecendo, e recebe o mesmo resultado acionável, com um aviso em texto de qual profissional procurar (veterinário ou técnico). Nunca dá remédio nem dose. Histórico em `analises_foto` (rode `supabase/analise-foto.sql`); fotos mandadas pelo WhatsApp e Telegram aparecem aqui também. Regras em `lib/analise.ts`, prompts em `lib/prompts/triagem.ts`.
+- **Assistente**: chat por voz ou texto com atalhos; responde usando os números do próprio produtor e a última triagem; recusa fora do tema; nunca dá dose; avisa em texto para chamar um técnico ou veterinário quando a dúvida é séria. Tudo fica gravado em `conversas`.
 - ⚙️ **Propriedade e conta**: cadastro em menos de 3 minutos (propriedade + primeiro lote + primeiro pasto numa tela só, com GPS), lotes, dados pessoais, sair e **apagar conta e dados** (LGPD).
 
-**Técnico** (`/tecnico`): pedidos atribuídos, fotos, respostas e resultado da triagem, custo por litro do produtor, mapa, WhatsApp; aceitar/agendar, concluir com observações e laudo (PDF/foto).
-
-**Administrador** (`/admin`): pedidos novos → escolher técnico e data; avisar técnico e produtor no WhatsApp; ler conversas do assistente (marcadas quando fora do tema ou com indicação de técnico); mudar papéis; números de uso.
+**Administrador** (`/admin`): ler conversas do assistente (marcadas quando fora do tema ou com indicação de técnico/veterinário); mudar papéis (produtor ou admin); números de uso.
 
 ## Testes
 
@@ -58,9 +57,9 @@ npm test
 - `lib/interpretar.test.ts`: o critério de aceite da voz ("comprei 10 sacos de ração por 600 reais" → gasto, ração, R$ 600, 10 sacos), números por extenso, leite, venda, categorias.
 - `lib/calculos.test.ts`: custo por litro, custo de alimentação por litro, lucro e alerta semanal **conferidos à mão** (conta no comentário do teste).
 - `lib/whatsapp/whatsapp.test.ts`: assinatura da Meta, leitura do payload (texto, áudio, botão, só BSUID), intenções (código, comandos, custo falado, sim/não, correção, valor solto) e textos.
-- `lib/whatsapp/bot.test.ts`: conversa completa com banco em memória (conectar por código, áudio → "Ouvi" → correção → sim → salvo, gasto sem valor, mensagem repetida, técnico, assistente, SAIR).
+- `lib/whatsapp/bot.test.ts`: conversa completa com banco em memória (conectar por código, áudio → "Ouvi" → correção → sim → salvo, gasto sem valor, mensagem repetida, "técnico" não abre pedido, assistente, SAIR).
 
-As regras de acesso (RLS) foram testadas num Postgres local simulando o Supabase: produtor não vê dados de outro, técnico só vê a propriedade das visitas dele, produtor só pode cancelar a visita, ninguém muda o próprio papel, upsert pelo `sync_id` não duplica e apagar a conta apaga tudo.
+As regras de acesso (RLS) foram testadas num Postgres local simulando o Supabase: produtor não vê dados de outro, ninguém muda o próprio papel, upsert pelo `sync_id` não duplica e apagar a conta apaga tudo.
 
 ## Critério de pronto: roteiro de teste no celular
 
@@ -68,7 +67,7 @@ As regras de acesso (RLS) foram testadas num Postgres local simulando o Supabase
 2. Criar conta e cadastrar a propriedade.
 3. Ligar o **modo avião**. Registrar o dia inteiro (gastos e leite), digitando ou por voz*. A barra preta mostra "N registros aguardando envio".
 4. Desligar o modo avião → os registros sobem sozinhos (ou toque em "Enviar agora"). Conferir no Supabase que não duplicou.
-5. Fazer uma triagem por foto → pedir técnico → no `/admin`, atribuir o técnico → no `/tecnico`, aceitar e concluir com laudo → produtor vê "Realizada" e abre o laudo.
+5. Fazer uma triagem do pasto e uma análise por foto (ex.: úbere) → conferir o semáforo, o "Faça agora" e o aviso de chamar o veterinário.
 
 \* No Chrome do Android o reconhecimento de voz normalmente usa a internet do Google. **Sem sinal, a voz pode não funcionar**; o app avisa e a digitação continua funcionando offline. Testar no aparelho do produtor antes do pitch, como o documento recomenda.
 
@@ -91,7 +90,7 @@ As regras de acesso (RLS) foram testadas num Postgres local simulando o Supabase
 
 ## Bot de WhatsApp (voz e toque)
 
-O produtor registra leite, gastos e vendas mandando **áudio ou texto** para o número do CowLOW. O bot repete o que ouviu, mostra os botões **Sim, salvar** e **Não** e só grava depois do "sim" (tocado ou falado). Tudo cai nos mesmos dados do app.
+O produtor registra leite, gastos e vendas mandando **áudio ou texto** para o número do LacZap. O bot repete o que ouviu, mostra os botões **Sim, salvar** e **Não** e só grava depois do "sim" (tocado ou falado). Tudo cai nos mesmos dados do app.
 
 | O produtor manda | O bot faz |
 |---|---|
@@ -101,16 +100,15 @@ O produtor registra leite, gastos e vendas mandando **áudio ou texto** para o n
 | "não, foram 180 litros" | Corrige o registro pendente e pergunta de novo |
 | "comprei 10 sacos de ração" (sem valor) | Pergunta o valor; "600 reais" completa |
 | CUSTO ou "quanto tá custando meu litro?" | Custo do litro do mês, preço, lucro/prejuízo, maior gasto, semanas com prejuízo |
-| TÉCNICO | Abre pedido de visita (um por vez) |
 | Qualquer dúvida | Mesmo assistente do app, mesma conversa (aparece no app com o selo "pelo WhatsApp"); 30 perguntas por dia |
-| Foto | Orienta a usar a triagem no app |
+| Foto (com ou sem texto junto) | A IA descobre o que é (vaca, úbere, ferida, carrapato, cocho, silagem, fezes, pasto) e responde com semáforo, o que viu, "Faça agora" e, se precisa, o aviso em texto para chamar um veterinário ou técnico. Fica no histórico do app |
 | MENU / SAIR | Mostra os comandos / desconecta o número |
 
 Arquivos: `app/api/whatsapp/route.ts` (webhook), `app/api/whatsapp/vincular/route.ts` (código), `lib/whatsapp/meta.ts` (assinatura, leitura, envio, áudio), `lib/whatsapp/intencao.ts` (regras e textos), `lib/whatsapp/bot.ts` (lógica), `lib/assistente.ts` (assistente compartilhado), `components/ConectarWhatsApp.tsx`, `supabase/whatsapp.sql`.
 
 ### Como ligar (passo a passo)
 
-1. **Supabase → SQL Editor:** rode `supabase/whatsapp.sql` (depois do `schema.sql`).
+1. **Supabase → SQL Editor:** rode `supabase/whatsapp.sql` (depois do `schema.sql`) e `supabase/analise-foto.sql` (histórico das análises por foto).
 2. **Gemini:** crie a chave grátis em aistudio.google.com.
 3. **Meta:** em developers.facebook.com crie um app do tipo **Business**, adicione o produto **WhatsApp**, use o número de teste e cadastre até 5 celulares que vão conversar com o bot (WhatsApp → API Setup → "To").
 4. **Vercel → Settings → Environment Variables** (depois, **Redeploy**):
@@ -144,11 +142,10 @@ Se algo não responder: Vercel → projeto → **Logs**, filtre por `/api/whatsa
 ```
 app/
   entrar/                 login e cadastro com consentimento LGPD
-  produtor/               Início, registrar, pastos/[id] (triagem), tecnico, assistente, propriedade
-  tecnico/                painel do técnico
+  produtor/               Início, registrar, pastos/[id] (triagem), foto, assistente, propriedade
   admin/                  painel do administrador
   api/triagem|assistente|conta   rotas de servidor (IA e apagar conta)
-components/               sessão (auth + offline), UI, resultado da triagem, status da visita
+components/               sessão (auth + offline), UI, resultado da triagem, bots
 lib/
   interpretar.ts          frase → lançamento
   calculos.ts             custo/L, lucro, alertas

@@ -75,7 +75,7 @@ export function ConectarTelegram({ uid, online, estilo }: { uid: string; online:
         <>
           <p className="flex items-center gap-2 font-bold text-pasto-700"><CircleCheck className="h-5 w-5" /> Telegram conectado</p>
           <p className="text-base leading-relaxed text-mata-900/70">
-            Mande áudio ou texto para o CowLOW no Telegram: &quot;tirei 172 litros hoje&quot;, &quot;quanto tá custando meu litro?&quot;. Tudo aparece aqui no app.
+            Mande áudio ou texto para o LacZap no Telegram: &quot;tirei 172 litros hoje&quot;, &quot;quanto tá custando meu litro?&quot;. Tudo aparece aqui no app.
           </p>
           <a className="botao w-full" href={linkTelegram()} target="_blank" rel="noreferrer">
             <Send className="h-5 w-5" /> Abrir conversa

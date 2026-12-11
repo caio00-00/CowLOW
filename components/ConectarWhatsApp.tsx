@@ -70,7 +70,7 @@ export function ConectarWhatsApp({ uid, online, estilo }: { uid: string; online:
         <>
           <p className="flex items-center gap-2 font-bold text-pasto-700"><CircleCheck className="h-5 w-5" /> Número conectado</p>
           <p className="text-base leading-relaxed text-mata-900/70">
-            Mande áudio ou texto para o CowLOW no WhatsApp: &quot;tirei 172 litros hoje&quot;, &quot;quanto tá custando meu litro?&quot;. Tudo aparece aqui no app.
+            Mande áudio ou texto para o LacZap no WhatsApp: &quot;tirei 172 litros hoje&quot;, &quot;quanto tá custando meu litro?&quot;. Tudo aparece aqui no app.
           </p>
           <a className="botao w-full" href={`https://wa.me/${BOT}?text=${encodeURIComponent("menu")}`} target="_blank" rel="noreferrer">
             <MessageCircle className="h-5 w-5" /> Abrir conversa
@@ -79,7 +79,7 @@ export function ConectarWhatsApp({ uid, online, estilo }: { uid: string; online:
         </>
       ) : codigo ? (
         <>
-          <p className="text-base leading-relaxed text-mata-900/70">Mande este código para o CowLOW no WhatsApp. Ele vale 15 minutos.</p>
+          <p className="text-base leading-relaxed text-mata-900/70">Mande este código para o LacZap no WhatsApp. Ele vale 15 minutos.</p>
           <p className="rounded-2xl bg-creme-100 py-4 text-center text-4xl font-black tracking-[0.3em] text-mata-900" aria-label={`Código ${codigo.codigo.split("").join(" ")}`}>
             {codigo.codigo}
           </p>

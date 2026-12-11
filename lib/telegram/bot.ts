@@ -1,5 +1,5 @@
 import "server-only";
-/** O bot do CowLOW no Telegram: o mesmo núcleo do WhatsApp (lib/whatsapp/bot.ts), com o envio do Telegram. */
+/** O bot do LacZap no Telegram: o mesmo núcleo do WhatsApp (lib/whatsapp/bot.ts), com o envio do Telegram. */
 import { processarMensagemCanal, type CanalBot } from "../whatsapp/bot";
 import { baixarMidia, digitando, enviarBotoes, enviarTexto, fecharBotoes, type MensagemTelegram } from "./api";
 

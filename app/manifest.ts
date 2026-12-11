@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "CowLOW — custo do litro de leite",
-    short_name: "CowLOW",
+    name: "LacZap — custo do litro de leite",
+    short_name: "LacZap",
     description: "Registre gastos e leite por voz, veja o custo por litro e cuide do pasto.",
     start_url: "/",
     display: "standalone",

@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import { useSessao } from "@/components/Sessao";
 import { Aviso, Cabecalho, Simbolo, Vazio, cascata, dataBR } from "@/components/ui";
-import { ResultadoTriagem } from "@/components/ResultadoTriagem";
+import { ResultadoTriagem, SeloSituacao } from "@/components/ResultadoTriagem";
+import { notaPasto, situacaoPorNota } from "@/lib/analise";
 import { PERGUNTAS_TRIAGEM } from "@/lib/perguntas";
 import { sb } from "@/lib/supabase";
 import { enviarFoto, urlsAssinadas } from "@/lib/fotos";
@@ -18,6 +19,9 @@ import type { Triagem } from "@/lib/tipos";
 type Passo = "lista" | "fotos" | "perguntas" | "analisando" | "resultado";
 const NOMES_PASSO = ["Fotos", "Perguntas", "Análise", "Resultado"];
 const DICAS = ["Uma de longe, mostrando o pasto inteiro", "Uma de perto do capim (folhas e touceira)", "Uma do chão: falhas, cupim, erosão", "Com luz do dia, sem contra-luz"];
+/** o que cada foto deve mostrar, na ordem */
+const VAGAS = ["De longe", "De perto do capim", "Do chão", "Extra"];
+const COR_NOTA = { bom: "bg-pasto-500", atencao: "bg-amber-500", problema: "bg-red-500" };
 
 export default function PastoDetalhe() {
   const { id } = useParams<{ id: string }>();
@@ -42,6 +46,13 @@ export default function PastoDetalhe() {
 
   const previas = arquivos.map((a) => URL.createObjectURL(a));
   const respondidas = Object.keys(respostas).length;
+  const previa = notaPasto(respostas);
+  /** nota da triagem anterior a esta (para mostrar se o pasto melhorou) */
+  const notaAntes = (t: Triagem) => {
+    const i = triagens.findIndex((x) => x.id === t.id);
+    const antes = (i === -1 ? triagens : triagens.slice(i + 1)).find((x) => typeof x.resultado?.nota === "number");
+    return antes?.resultado?.nota ?? null;
+  };
 
   async function analisar() {
     setErro(null);
@@ -101,6 +112,11 @@ export default function PastoDetalhe() {
           ) : (
             <Aviso tipo="alerta">A triagem por foto precisa de internet para a análise. Tire as fotos agora e faça a triagem quando tiver sinal.</Aviso>
           )}
+          <Link href="/produtor/foto" className="cartao entrada flex items-center gap-3 p-4 transition active:scale-[0.98]">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-terra-100 text-terra-700"><ScanSearch className="h-6 w-6" /></span>
+            <span className="flex-1 text-base"><b>Foto de outra coisa?</b> Vaca, úbere, ferida, carrapato, cocho ou silagem.</span>
+            <ArrowRight className="h-5 w-5 text-mata-900/40" />
+          </Link>
           <h2 className="subtitulo pt-1">Triagens anteriores</h2>
           {triagens.length === 0 && <Vazio icone={ScanSearch} titulo="Nenhuma triagem ainda" texto="Faça a primeira para ver como está este pasto." />}
           <div className="space-y-3">
@@ -112,9 +128,9 @@ export default function PastoDetalhe() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="font-extrabold">{dataBR(t.data)}</p>
-                    <p className="flex items-center gap-1 text-sm text-mata-900/55">
-                      {t.resultado ? `Confiança ${t.resultado.confianca === "media" ? "média" : t.resultado.confianca}` : "Sem resultado"}
-                      {t.resultado?.recomenda_tecnico && <><span aria-hidden>·</span><UserRoundCheck className="h-4 w-4 text-terra-700" /> técnico</>}
+                    <p className="flex flex-wrap items-center gap-1.5 text-sm text-mata-900/55">
+                      {t.resultado ? <SeloSituacao r={t.resultado} /> : "Sem resultado"}
+                      {t.resultado?.recomenda_tecnico && <><UserRoundCheck className="h-4 w-4 text-terra-700" /> técnico</>}
                     </p>
                   </div>
                   <ChevronDown className="h-5 w-5 text-mata-900/40 transition-transform duration-300 group-open:rotate-180" />
@@ -123,10 +139,7 @@ export default function PastoDetalhe() {
                   <div className="flex gap-2 overflow-x-auto pb-1">
                     {t.foto_urls.map((f) => urls[f] && <img key={f} src={urls[f]} alt="Foto do pasto" className="h-24 w-24 shrink-0 rounded-2xl object-cover" />)}
                   </div>
-                  {t.resultado && <ResultadoTriagem r={t.resultado} />}
-                  <Link href={`/produtor/tecnico?pasto=${pasto.id}&triagem=${t.id}`} className="botao-sec w-full">
-                    <UserRoundCheck className="h-5 w-5" /> Pedir técnico para este pasto
-                  </Link>
+                  {t.resultado && <ResultadoTriagem r={t.resultado} anterior={notaAntes(t)} />}
                 </div>
               </details>
             ))}
@@ -150,7 +163,7 @@ export default function PastoDetalhe() {
             {previas.map((u, i) => (
               <div key={i} className="relative animate-crescer">
                 <img src={u} alt={`Foto ${i + 1}`} className="aspect-square w-full rounded-2xl object-cover" />
-                <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2.5 py-0.5 text-sm font-bold text-white">{i + 1}</span>
+                <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2.5 py-0.5 text-sm font-bold text-white">{i + 1} · {VAGAS[i]}</span>
                 <button className="absolute top-2 right-2 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur transition active:scale-90" onClick={() => setArquivos(arquivos.filter((_, k) => k !== i))} aria-label="Remover foto">
                   <X className="h-5 w-5" />
                 </button>
@@ -160,6 +173,7 @@ export default function PastoDetalhe() {
               <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-pasto-500 bg-pasto-50 text-pasto-700 transition active:scale-95">
                 <ImagePlus className="h-10 w-10" strokeWidth={1.8} />
                 <span className="font-bold">Adicionar foto</span>
+                <span className="text-sm font-semibold text-pasto-700/75">{VAGAS[arquivos.length]}</span>
                 <input type="file" accept="image/*" capture="environment" className="hidden"
                   onChange={(e) => { const f = e.target.files?.[0]; if (f) setArquivos([...arquivos, f]); e.target.value = ""; }} />
               </label>
@@ -199,6 +213,18 @@ export default function PastoDetalhe() {
             </fieldset>
           ))}
           {erro && <Aviso tipo="erro">{erro}</Aviso>}
+          {respondidas >= 5 && (
+            <div className="cartao animate-surgir p-4">
+              <div className="flex items-end justify-between">
+                <p className="font-bold text-mata-900/70">Nota pelas respostas</p>
+                <p><span className="text-2xl font-extrabold">{previa.nota}</span><span className="font-bold text-mata-900/50">/100</span></p>
+              </div>
+              <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-creme-200">
+                <div className={`h-full rounded-full transition-all duration-500 ${COR_NOTA[situacaoPorNota(previa.nota)]}`} style={{ width: `${Math.max(4, previa.nota)}%` }} />
+              </div>
+              {previa.motivos.length > 0 && <p className="mt-2 text-sm text-mata-900/60">Pesou mais: {previa.motivos.slice(0, 3).map((m) => m.texto).join(", ")}. A foto completa a nota.</p>}
+            </div>
+          )}
           <div className="sticky bottom-28 z-10 rounded-3xl bg-creme-100/90 p-1 backdrop-blur">
             <div className="grid grid-cols-[auto_1fr] gap-3">
               <button className="botao-sec px-4" onClick={() => setPasso("fotos")} aria-label="Voltar"><ChevronLeft className="h-6 w-6" /></button>
@@ -233,12 +259,15 @@ export default function PastoDetalhe() {
               <button className="botao w-full" onClick={() => { setArquivos([]); setPasso("fotos"); }}><RotateCcw className="h-5 w-5" /> Tirar novas fotos</button>
             </>
           ) : (
-            <ResultadoTriagem r={atual.resultado} />
+            <ResultadoTriagem r={atual.resultado} anterior={notaAntes(atual)} />
           )}
           <div className="space-y-3">
-            <Link href={`/produtor/tecnico?pasto=${pasto.id}&triagem=${atual.id}`} className={atual.resultado.recomenda_tecnico ? "botao w-full" : "botao-sec w-full"}>
-              <UserRoundCheck className="h-5 w-5" /> Pedir visita de técnico
-            </Link>
+            {atual.resultado.fotos_adequadas && atual.resultado.recomenda_tecnico && (
+              <Aviso tipo="alerta">
+                <p className="font-bold">Vale chamar um técnico{atual.resultado.urgencia === "alta" ? " logo" : ""}.</p>
+                <p>A foto não substitui a análise de solo nem a avaliação de um técnico de confiança da sua região.</p>
+              </Aviso>
+            )}
             <Link href={`/produtor/assistente?triagem=${atual.id}`} className="botao-sec w-full">
               <MessagesSquare className="h-5 w-5" /> Tirar dúvida sobre o resultado
             </Link>

@@ -3,8 +3,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import {
-  ChevronLeft, CircleAlert, CircleCheck, CloudOff, House, Info, LoaderCircle, MessagesSquare, Mic, RefreshCw,
-  LogOut, Settings, Sprout, TriangleAlert, UserRoundCheck, type LucideIcon,
+  Camera, ChevronLeft, CircleAlert, CircleCheck, CloudOff, House, Info, LoaderCircle, MessagesSquare, Mic, RefreshCw,
+  LogOut, Settings, Sprout, TriangleAlert, type LucideIcon,
 } from "lucide-react";
 import { useSessao } from "./Sessao";
 import type { Papel } from "@/lib/tipos";
@@ -12,15 +12,15 @@ import type { Papel } from "@/lib/tipos";
 /* ---------- Marca ---------- */
 
 export function Logo({ className = "h-9" }: { className?: string }) {
-  return <img src="/marca/logo-horizontal.svg" alt="CowLOW" className={`w-auto ${className}`} />;
+  return <img src="/marca/logo-horizontal.png" alt="LacZap" className={`w-auto ${className}`} />;
 }
 
 export function LogoVaca({ className = "h-40" }: { className?: string }) {
-  return <img src="/marca/logo-vaca.svg" alt="CowLOW" className={`w-auto ${className}`} />;
+  return <img src="/marca/logo-vaca.png" alt="LacZap" className={`w-auto ${className}`} />;
 }
 
 export function Simbolo({ className = "h-10" }: { className?: string }) {
-  return <img src="/marca/simbolo.svg" alt="" aria-hidden className={`w-auto ${className}`} />;
+  return <img src="/marca/simbolo.png" alt="" aria-hidden className={`w-auto ${className}`} />;
 }
 
 /** Microfone em ícone (usado em vários lugares). */
@@ -88,7 +88,7 @@ const ABAS: { href: string; rotulo: string; icone: LucideIcon | "mic" }[] = [
   { href: "/produtor", rotulo: "Início", icone: House },
   { href: "/produtor/pastos", rotulo: "Pasto", icone: Sprout },
   { href: "/produtor/registrar", rotulo: "Registrar", icone: "mic" },
-  { href: "/produtor/tecnico", rotulo: "Técnico", icone: UserRoundCheck },
+  { href: "/produtor/foto", rotulo: "Foto", icone: Camera },
   { href: "/produtor/assistente", rotulo: "Assistente", icone: MessagesSquare },
 ];
 
@@ -158,7 +158,7 @@ export function MenuProdutor() {
   );
 }
 
-/** Barra superior das áreas do técnico e do administrador. */
+/** Barra superior da área do administrador. */
 export function TopoEquipe({ papel, aoSair, extra }: { papel: string; aoSair: () => void; extra?: React.ReactNode }) {
   return (
     <header className="sticky top-0 z-30 border-b border-mata-900/5 bg-creme-100/85 backdrop-blur-md">
